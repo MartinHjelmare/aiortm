@@ -29,6 +29,7 @@ dependencies = [
   "yarl>=1.7",
 ]
 optional-dependencies.cli = [
+  "rich>=13",
   "typer>=0.15,<1",
 ]
 urls."Bug Tracker" = "https://github.com/MartinHjelmare/aiortm/issues"

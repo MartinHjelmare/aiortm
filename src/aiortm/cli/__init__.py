@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Callable, Coroutine
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Annotated, Any, cast
 import webbrowser
@@ -13,11 +14,28 @@ from rich import print as rich_print
 import typer
 
 from aiortm.client import Auth
+from aiortm.exceptions import AioRTMError
 
 cli = typer.Typer()
-logging.basicConfig(level=logging.DEBUG)
 
 DEFAULT_CREDENTIALS_FILE = Path("credentials.json")
+# The library sets these parameters itself, or uses the names as arguments.
+RESERVED_METHOD_PARAMS = frozenset(
+    {"api_key", "api_method", "api_sig", "auth_token", "format", "method", "self"},
+)
+
+
+@cli.callback()
+def main(
+    *,
+    debug: Annotated[
+        bool,
+        typer.Option("--debug", help="Enable debug logging."),
+    ] = False,
+) -> None:
+    """Use the Remember The Milk API."""
+    if debug:
+        logging.basicConfig(level=logging.DEBUG)
 
 
 def load_credentials(path: Path) -> dict[str, str]:
@@ -69,11 +87,40 @@ def resolve_credentials(
 
 def save_credentials(path: Path, api_key: str, secret: str, token: str) -> None:
     """Write credentials to a JSON file with owner-only permissions."""
-    path.write_text(
-        json.dumps({"api_key": api_key, "secret": secret, "token": token}, indent=2),
-        encoding="utf-8",
+    data = json.dumps(
+        {"api_key": api_key, "secret": secret, "token": token},
+        indent=2,
     )
-    path.chmod(0o600)
+    # Create a new file with owner-only permissions from the start.
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as file:
+        # An existing file keeps its mode with os.open: change it before writing.
+        os.fchmod(file.fileno(), 0o600)
+        file.write(data)
+
+
+def parse_method_params(args: list[str]) -> dict[str, str]:
+    """Parse extra arguments in the format param_name=param_value."""
+    params: dict[str, str] = {}
+    for item in args:
+        name, separator, value = item.partition("=")
+        name = name.lstrip("-")
+        if not separator or not name:
+            typer.echo(
+                f"Error: Invalid parameter {item!r}. "
+                "Pass parameters as param_name=param_value.",
+                err=True,
+            )
+            raise typer.Exit(code=1)
+        if name in RESERVED_METHOD_PARAMS:
+            typer.echo(
+                f"Error: Invalid parameter {item!r}. "
+                f"The parameter name {name!r} is reserved.",
+                err=True,
+            )
+            raise typer.Exit(code=1)
+        params[name] = value
+    return params
 
 
 @cli.command()
@@ -163,6 +210,7 @@ def api_method(
     ] = DEFAULT_CREDENTIALS_FILE,
 ) -> None:
     """Run an arbitrary API method."""
+    method_params = parse_method_params(ctx.args)
     api_key_r, secret_r, token_r = resolve_credentials(
         credentials_file,
         api_key,
@@ -170,14 +218,13 @@ def api_method(
         token,
         require_token=True,
     )
-    method_params = dict([item.strip("-").split("=") for item in ctx.args])
     run_app(
         run_method,
         api_key_r,
         secret_r,
         token=token_r,
         method=method,
-        **method_params,
+        params=method_params,
     )
 
 
@@ -192,6 +239,9 @@ def run_app(
         asyncio.run(command(*args, **kwargs))
     except KeyboardInterrupt:
         pass
+    except AioRTMError as err:
+        typer.echo(f"Error: {err}", err=True)
+        raise typer.Exit(code=1) from err
     finally:
         rich_print("Exiting app")
 
@@ -236,7 +286,7 @@ async def run_method(
     secret: str,
     token: str,
     method: str,
-    **params: str,
+    params: dict[str, str],
 ) -> None:
     """Run an API method."""
     async with aiohttp.ClientSession() as session:

@@ -161,6 +161,7 @@ dependencies = [
 
 [package.optional-dependencies]
 cli = [
+    { name = "rich" },
     { name = "typer" },
 ]
 
@@ -184,6 +185,7 @@ requires-dist = [
     { name = "aiohttp", specifier = ">=3.8" },
     { name = "ciso8601", specifier = ">=2.3" },
     { name = "mashumaro", specifier = ">=3.10" },
+    { name = "rich", marker = "extra == 'cli'", specifier = ">=13" },
     { name = "typer", marker = "extra == 'cli'", specifier = ">=0.15,<1" },
     { name = "yarl", specifier = ">=1.7" },
 ]
