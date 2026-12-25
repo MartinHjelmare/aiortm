@@ -344,8 +344,13 @@ class Tasks:
         *,
         list_id: int | None = None,
         last_sync: datetime | None = None,
+        task_filter: str | None = None,
     ) -> TasksResponse:
-        """Get a list of tasks."""
+        """Get a list of tasks.
+
+        Set *task_filter* to a string in the RTM search syntax to get only
+        the tasks that match it, e.g. "status:incomplete".
+        """
         last_sync_string: str | None = None
         if last_sync is not None:
             last_sync_string = last_sync.isoformat()
@@ -353,6 +358,7 @@ class Tasks:
         result = await self.api.call_api_auth(
             "rtm.tasks.getList",
             list_id=list_id,
+            filter=task_filter,
             last_sync=last_sync_string,
         )
         return TasksResponse.from_dict(result)
