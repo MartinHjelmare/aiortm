@@ -109,12 +109,14 @@ class Auth:
             response = await self.request(REST_URL, params=all_params)
             response.raise_for_status()
             response_text = await response.text()
+        # Raise from None: the aiohttp exception text has the request URL,
+        # with the API key, the auth token and the signature in the query string.
         except ClientResponseError as err:
             if err.status in (HTTPStatus.FORBIDDEN, HTTPStatus.UNAUTHORIZED):
-                raise TransportAuthError(err) from err
-            raise TransportResponseError(err) from err
+                raise TransportAuthError(err) from None
+            raise TransportResponseError(err) from None
         except ClientError as err:
-            raise TransportError(err) from err
+            raise TransportError(err) from None
 
         if "rtm.auth" not in api_method:
             logged_response_text = response_text
