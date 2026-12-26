@@ -187,6 +187,12 @@ async def test_tasks_complete_uncomplete_delete(
             {"last_sync": datetime.fromisoformat("2022-05-18T14:27:08+00:00")},
             datetime.fromisoformat("2022-05-18T14:27:08+00:00"),
         ),
+        (
+            "tasks/get_list.json",
+            {"filter": "status:incomplete"},
+            {"task_filter": "status:incomplete"},
+            None,
+        ),
     ],
     indirect=["response"],
 )
