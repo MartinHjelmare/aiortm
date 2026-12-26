@@ -2,6 +2,34 @@
 
 <!-- version list -->
 
+## v0.21.0 (2026-12-26)
+
+### Bug Fixes
+
+- Fix parameter parsing, credentials file mode and error output in the CLI
+  ([#236](https://github.com/MartinHjelmare/aiortm/pull/236),
+  [`195cbd8`](https://github.com/MartinHjelmare/aiortm/commit/195cbd878c080b2b3e1b3b6a883497b6c5547e36))
+
+- Keep secrets out of the exception text ([#237](https://github.com/MartinHjelmare/aiortm/pull/237),
+  [`fa7bc2e`](https://github.com/MartinHjelmare/aiortm/commit/fa7bc2ea9057e76f061cd46d45aabc62dbafe098))
+
+- Parse has_due_time of a task correctly ([#234](https://github.com/MartinHjelmare/aiortm/pull/234),
+  [`a5369c3`](https://github.com/MartinHjelmare/aiortm/commit/a5369c34c495d762f4fa78203b26fbfdcae30d15))
+
+- Parse postponed of a task as a count ([#235](https://github.com/MartinHjelmare/aiortm/pull/235),
+  [`9827121`](https://github.com/MartinHjelmare/aiortm/commit/9827121d12db0890ad044473b3af2c8918c98fa3))
+
+### Documentation
+
+- Add usage example to the README ([#233](https://github.com/MartinHjelmare/aiortm/pull/233),
+  [`eeb3b26`](https://github.com/MartinHjelmare/aiortm/commit/eeb3b26b3c4799a3984873e8dddaba0388c269af))
+
+### Features
+
+- Add filter parameter to tasks.get_list ([#238](https://github.com/MartinHjelmare/aiortm/pull/238),
+  [`d21e607`](https://github.com/MartinHjelmare/aiortm/commit/d21e607cf263cdebc27311b4bcf4329937da0888))
+
+
 ## v0.20.1 (2026-09-05)
 
 ### Bug Fixes
