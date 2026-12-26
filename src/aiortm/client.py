@@ -6,20 +6,27 @@ import hashlib
 from http import HTTPStatus
 import json
 import logging
-from typing import Any, cast
+from typing import Any
 
-from aiohttp import ClientError, ClientResponse, ClientResponseError, ClientSession
+from aiohttp import (
+    ClientError,
+    ClientResponse,
+    ClientResponseError,
+    ClientSession,
+    ClientTimeout,
+)
 from yarl import URL
 
 from .exceptions import (
     APIAuthError,
     APIResponseError,
+    InvalidResponseError,
     TransportAuthError,
     TransportError,
     TransportResponseError,
 )
 from .model import RTM
-from .model.response import BaseErrorResponse
+from .model.response import BaseErrorResponse, parse_response
 
 AUTH_URL = "https://www.rememberthemilk.com/services/auth/"
 REST_URL = "https://api.rememberthemilk.com/services/rest/"
@@ -36,9 +43,18 @@ class Auth:
         shared_secret: str,
         auth_token: str | None = None,
         permission: str = "delete",
+        *,
+        timeout: ClientTimeout | None = None,
     ) -> None:
-        """Set up the auth manager."""
+        """Set up the auth manager.
+
+        The timeout is used for each request when it is set.
+        Otherwise the timeout of the client session is used.
+        The timeout replaces the timeout of the client session.
+        The two are not merged.
+        """
         self._client_session = client_session
+        self._timeout = timeout
         self.auth_token = auth_token
         self.permission = permission
         self.api_key = api_key
@@ -46,19 +62,14 @@ class Auth:
 
     async def request(self, url: str, **kwargs: Any) -> ClientResponse:  # noqa: ANN401
         """Make a request."""
-        headers: dict[str, Any] | None
-        headers = {} if (headers := kwargs.get("headers")) is None else dict(headers)
-
-        return await self._client_session.get(
-            url,
-            **kwargs,
-            headers=headers,
-        )
+        if self._timeout is not None:
+            kwargs.setdefault("timeout", self._timeout)
+        return await self._client_session.get(url, **kwargs)
 
     async def authenticate_desktop(self) -> tuple[str, str]:
         """Authenticate as a desktop application."""
         data = await self.call_api("rtm.auth.getFrob", api_key=self.api_key)
-        frob: str = data["frob"]
+        frob = _get_response_value(data, "frob", str)
         url = self.generate_authorize_url(
             api_key=self.api_key,
             perms=self.permission,
@@ -79,8 +90,8 @@ class Auth:
     async def get_token(self, frob: str) -> dict[str, Any]:
         """Fetch the authentication token with the frob."""
         data = await self.call_api("rtm.auth.getToken", api_key=self.api_key, frob=frob)
-        auth_data: dict[str, Any] = data["auth"]
-        self.auth_token = cast("str", auth_data["token"])
+        auth_data: dict[str, Any] = _get_response_value(data, "auth", dict)
+        self.auth_token = _get_response_value(auth_data, "token", str)
         return auth_data
 
     async def check_token(self) -> dict[str, Any]:
@@ -89,7 +100,7 @@ class Auth:
         Will raise APIAuthError if the token is invalid.
         """
         data = await self.call_api_auth("rtm.auth.checkToken")
-        auth_data: dict[str, Any] = data["auth"]
+        auth_data: dict[str, Any] = _get_response_value(data, "auth", dict)
         return auth_data
 
     async def call_api_auth(self, api_method: str, **params: Any) -> dict[str, Any]:  # noqa: ANN401
@@ -115,8 +126,10 @@ class Auth:
             if err.status in (HTTPStatus.FORBIDDEN, HTTPStatus.UNAUTHORIZED):
                 raise TransportAuthError(err) from None
             raise TransportResponseError(err) from None
-        except ClientError as err:
+        except (ClientError, TimeoutError) as err:
             raise TransportError(err) from None
+        except UnicodeDecodeError:
+            raise InvalidResponseError("The response can't be decoded") from None
 
         if "rtm.auth" not in api_method:
             logged_response_text = response_text
@@ -124,12 +137,10 @@ class Auth:
                 logged_response_text = response_text.replace(self.api_key, "API_KEY")
             _LOGGER.debug("Response text: %s", logged_response_text)
 
-        # API doesn't return a JSON encoded response.
-        # It's text/javascript mimetype but with a JSON string in the text.
-        data: dict[str, Any] = json.loads(response_text)["rsp"]
+        data = _parse_response_text(response_text)
 
         if data["stat"] == "fail":
-            error_response = BaseErrorResponse.from_dict(data)
+            error_response = parse_response(BaseErrorResponse, data)
             code = error_response.err.code
             if 98 <= code <= 100:
                 raise APIAuthError(code, error_response.err.msg)
@@ -144,6 +155,47 @@ class Auth:
         )
         data = f"{self._shared_secret}{param_string}".encode()
         return hashlib.md5(data).hexdigest()  # noqa: S324
+
+
+def _parse_response_text(response_text: str) -> dict[str, Any]:
+    """Return the rsp object of the response text.
+
+    Raise InvalidResponseError if the response text can't be parsed.
+    Do not put the response text in the exception text,
+    because it can hold the auth token.
+    """
+    # API doesn't return a JSON encoded response.
+    # It's text/javascript mimetype but with a JSON string in the text.
+    try:
+        response_data = json.loads(response_text)
+    except ValueError:
+        raise InvalidResponseError("The response is not valid JSON") from None
+
+    data = response_data.get("rsp") if isinstance(response_data, dict) else None
+    if not isinstance(data, dict):
+        raise InvalidResponseError("The response has no rsp object")
+
+    if data.get("stat") not in ("ok", "fail"):
+        raise InvalidResponseError("The response has no valid stat value")
+
+    return data
+
+
+def _get_response_value[ValueT](
+    data: dict[str, Any],
+    key: str,
+    value_type: type[ValueT],
+) -> ValueT:
+    """Return the value of the key in the response data.
+
+    Raise InvalidResponseError if the value is missing or has the wrong type.
+    Do not put the value in the exception text,
+    because it can hold the auth token.
+    """
+    value = data.get(key)
+    if not isinstance(value, value_type):
+        raise InvalidResponseError(f"The response has no valid {key} value")
+    return value
 
 
 class AioRTMClient:

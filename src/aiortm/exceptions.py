@@ -13,7 +13,7 @@ class AioRTMError(Exception):
     """Represent an exception raised by aiortm."""
 
 
-def _safe_client_error_text(client_error: ClientError) -> str:
+def _safe_client_error_text(client_error: ClientError | TimeoutError) -> str:
     """Return a text for the client error without the request query string.
 
     The query string holds the API key, the auth token and the signature.
@@ -27,11 +27,16 @@ def _safe_client_error_text(client_error: ClientError) -> str:
 class TransportError(AioRTMError):
     """Represent a transport error.
 
-    The client_error attribute is the original aiohttp exception.
+    The client_error attribute is the original aiohttp exception,
+    or the TimeoutError when the request timed out.
     It can hold the request URL with the API key, the auth token and the signature.
     """
 
-    def __init__(self, client_error: ClientError, *args: Any) -> None:  # noqa: ANN401
+    def __init__(
+        self,
+        client_error: ClientError | TimeoutError,
+        *args: Any,  # noqa: ANN401
+    ) -> None:
         """Set up the instance."""
         super().__init__(_safe_client_error_text(client_error), *args)
         self.client_error = client_error
@@ -39,6 +44,10 @@ class TransportError(AioRTMError):
 
 class ResponseError(AioRTMError):
     """Represent a bad response."""
+
+
+class InvalidResponseError(ResponseError):
+    """Represent a response that can't be parsed or has an unexpected shape."""
 
 
 class AuthError(ResponseError):

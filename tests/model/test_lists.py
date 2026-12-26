@@ -5,8 +5,10 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from aiointercept import aiointercept
+import pytest
 
 from aiortm.client import AioRTMClient
+from aiortm.exceptions import InvalidResponseError
 from tests.util import load_fixture
 
 
@@ -51,6 +53,41 @@ async def test_lists_get_list(
     assert high_priority.smart is True
     assert high_priority.list_filter == "(priority:1)"
     assert high_priority.sort_order == 0
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        '{"rsp": {"stat": "ok"}}',
+        '{"rsp": {"stat": "ok", "lists": {"list": [{"id": "1", "name": "Inbox"}]}}}',
+        (
+            '{"rsp": {"stat": "ok", "lists": {"list": [{"id": "abc", "name": "Inbox",'
+            ' "deleted": "0", "locked": "1", "archived": "0", "position": "-1",'
+            ' "smart": "0"}]}}}'
+        ),
+    ],
+)
+async def test_lists_get_list_invalid_response(
+    client: AioRTMClient,
+    mock_response: aiointercept,
+    generate_url: Callable[..., str],
+    body: str,
+) -> None:
+    """Test that InvalidResponseError is raised for a response without a model shape."""
+    mock_response.get(
+        generate_url(
+            api_key="test-api-key",
+            auth_token="test-token",
+            method="rtm.lists.getList",
+        ),
+        body=body,
+    )
+
+    with pytest.raises(InvalidResponseError) as err:
+        await client.rtm.lists.get_list()
+
+    assert str(err.value) == "Invalid response for ListsResponse"
+    assert err.value.__cause__ is None
 
 
 async def test_lists_add(

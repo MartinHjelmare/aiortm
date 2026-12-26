@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from mashumaro import field_options
 from mashumaro.mixins.json import DataClassJSONMixin
 
-from .response import BaseResponse, TransactionResponse
+from .response import BaseResponse, TransactionResponse, parse_response
 
 if TYPE_CHECKING:
     from aiortm.client import Auth
@@ -77,7 +77,7 @@ class Lists:
     async def get_list(self) -> ListsResponse:
         """Get a list of lists."""
         result = await self.api.call_api_auth("rtm.lists.getList")
-        return ListsResponse.from_dict(result)
+        return parse_response(ListsResponse, result)
 
     async def add(self, *, timeline: int, name: str) -> ListActionResponse:
         """Add a list."""
@@ -86,7 +86,7 @@ class Lists:
             timeline=timeline,
             name=name,
         )
-        return ListActionResponse.from_dict(result)
+        return parse_response(ListActionResponse, result)
 
     async def set_name(
         self,
@@ -102,7 +102,7 @@ class Lists:
             list_id=list_id,
             name=name,
         )
-        return ListActionResponse.from_dict(result)
+        return parse_response(ListActionResponse, result)
 
     async def delete(self, *, timeline: int, list_id: int) -> ListActionResponse:
         """Delete a list."""
@@ -111,4 +111,4 @@ class Lists:
             timeline=timeline,
             list_id=list_id,
         )
-        return ListActionResponse.from_dict(result)
+        return parse_response(ListActionResponse, result)

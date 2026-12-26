@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from mashumaro.mixins.json import DataClassJSONMixin
 
-from .response import BaseResponse, TransactionResponse
+from .response import BaseResponse, TransactionResponse, parse_response
 
 if TYPE_CHECKING:
     from aiortm.client import Auth
@@ -66,7 +66,7 @@ class Contacts:
             timeline=timeline,
             contact=contact,
         )
-        return ContactAddResponse.from_dict(result)
+        return parse_response(ContactAddResponse, result)
 
     async def delete(self, *, timeline: int, contact_id: int) -> ContactDeleteResponse:
         """Delete a contact."""
@@ -75,9 +75,9 @@ class Contacts:
             timeline=timeline,
             contact_id=contact_id,
         )
-        return ContactDeleteResponse.from_dict(result)
+        return parse_response(ContactDeleteResponse, result)
 
     async def get_list(self) -> ContactsResponse:
         """Get a list of contacts."""
         result = await self.api.call_api_auth("rtm.contacts.getList")
-        return ContactsResponse.from_dict(result)
+        return parse_response(ContactsResponse, result)
