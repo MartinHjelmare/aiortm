@@ -10,6 +10,7 @@ from aiointercept import aiointercept
 import pytest
 
 from aiortm.client import AioRTMClient
+from aiortm.model.tasks import TaskResponse
 from tests.util import load_fixture
 
 
@@ -290,7 +291,14 @@ async def test_tasks_set_name(
 
 
 @pytest.mark.parametrize(
-    ("response", "response_params", "method_params", "due", "transaction"),
+    (
+        "response",
+        "response_params",
+        "method_params",
+        "due",
+        "has_due_time",
+        "transaction",
+    ),
     [
         (
             "tasks/set_due_date.json",
@@ -303,6 +311,7 @@ async def test_tasks_set_name(
                 "has_due_time": True,
             },
             datetime.fromisoformat("2023-01-10T14:00:00+00:00"),
+            True,
             12500000001,
         ),
         (
@@ -316,6 +325,7 @@ async def test_tasks_set_name(
                 "has_due_time": True,
             },
             datetime.fromisoformat("2023-01-10T14:00:00+00:00"),
+            True,
             12500000001,
         ),
         (
@@ -323,6 +333,7 @@ async def test_tasks_set_name(
             {},
             {},
             None,
+            False,
             12500000002,
         ),
     ],
@@ -338,6 +349,8 @@ async def test_tasks_set_due_date(
     method_params: dict[str, Any],
     due: datetime | None,
     transaction: int,
+    *,
+    has_due_time: bool,
 ) -> None:
     """Test tasks set due date."""
     mock_response.get(
@@ -379,6 +392,7 @@ async def test_tasks_set_due_date(
     assert result.task_list.taskseries[0].id == 493137362
     assert result.task_list.taskseries[0].task[0].id == 924832826
     assert result.task_list.taskseries[0].task[0].due == due
+    assert result.task_list.taskseries[0].task[0].has_due_time is has_due_time
 
 
 async def test_tasks_get_list_with_notes(
@@ -564,3 +578,34 @@ async def test_tasks_notes_delete(
     assert result.stat == "ok"
     assert result.transaction.id == 12600000003
     assert result.transaction.undoable == 1
+
+
+@pytest.mark.parametrize(
+    ("has_due_time_value", "has_due_time"),
+    [
+        ("0", False),
+        ("1", True),
+        (True, True),
+    ],
+)
+def test_task_response_has_due_time(
+    *,
+    has_due_time_value: str | bool,
+    has_due_time: bool,
+) -> None:
+    """Test that has_due_time is parsed from the RTM flag string."""
+    task = TaskResponse.from_dict(
+        {
+            "id": "924832826",
+            "due": "",
+            "has_due_time": has_due_time_value,
+            "added": "2023-01-02T01:55:25Z",
+            "completed": "",
+            "deleted": "",
+            "priority": "N",
+            "postponed": "0",
+            "estimate": "",
+        },
+    )
+
+    assert task.has_due_time is has_due_time
