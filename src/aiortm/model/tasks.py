@@ -53,7 +53,7 @@ class TaskResponse(BaseModel):
     has_due_time: bool
     added: datetime = field(metadata={"deserialize": "ciso8601"})
     priority: Literal["N", "1", "2", "3"]
-    postponed: bool
+    postponed: int
     due: datetime | None = field(metadata={"deserialize": "ciso8601"}, default=None)
     completed: datetime | None = field(
         metadata={"deserialize": "ciso8601"},
