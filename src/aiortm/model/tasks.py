@@ -65,6 +65,13 @@ class TaskResponse(BaseModel):
     )
     estimate: str | None = None
 
+    @classmethod
+    def __pre_deserialize__(cls, d: dict[Any, Any]) -> dict[Any, Any]:
+        """Convert the RTM has_due_time flag string to a boolean."""
+        if isinstance(has_due_time := d.get("has_due_time"), str):
+            d["has_due_time"] = has_due_time == "1"
+        return super().__pre_deserialize__(d)
+
 
 @dataclass
 class TaskSeriesResponse(BaseModel):
