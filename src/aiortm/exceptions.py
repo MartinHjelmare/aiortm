@@ -1,20 +1,39 @@
 """Provide exceptions raised by aiortm."""
 
+import re
 from typing import Any
 
 from aiohttp import ClientError, ClientResponseError
+
+# Match a query string in a URL, up to a whitespace or a quote character.
+_QUERY_STRING_PATTERN = re.compile(r"\?[^\s'\"]*")
 
 
 class AioRTMError(Exception):
     """Represent an exception raised by aiortm."""
 
 
+def _safe_client_error_text(client_error: ClientError) -> str:
+    """Return a text for the client error without the request query string.
+
+    The query string holds the API key, the auth token and the signature.
+    """
+    if isinstance(client_error, ClientResponseError):
+        return f"{client_error.status}, message={client_error.message!r}"
+    text = _QUERY_STRING_PATTERN.sub("", str(client_error))
+    return text or type(client_error).__name__
+
+
 class TransportError(AioRTMError):
-    """Represent a transport error."""
+    """Represent a transport error.
+
+    The client_error attribute is the original aiohttp exception.
+    It can hold the request URL with the API key, the auth token and the signature.
+    """
 
     def __init__(self, client_error: ClientError, *args: Any) -> None:  # noqa: ANN401
         """Set up the instance."""
-        super().__init__(client_error, *args)
+        super().__init__(_safe_client_error_text(client_error), *args)
         self.client_error = client_error
 
 

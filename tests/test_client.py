@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import traceback
+from typing import Any
 
+from aiohttp import ClientError, ClientResponseError
 from aiointercept import aiointercept
 import pytest
+from yarl import URL
 
 from aiortm.client import AioRTMClient
 from aiortm.exceptions import (
@@ -16,6 +20,8 @@ from aiortm.exceptions import (
 )
 
 from .util import load_fixture
+
+SECRETS = ("test-api-key", "test-token")
 
 
 @pytest.fixture(name="not_logged_in", scope="module")
@@ -173,6 +179,44 @@ async def test_call_api_transport_connection_error(
 
     with pytest.raises(TransportError):
         await client.rtm.api.check_token()
+
+
+@pytest.mark.parametrize(
+    ("response_kwargs", "expected_exception", "expected_client_error", "expected_text"),
+    [
+        ({"status": 502}, TransportResponseError, ClientResponseError, "502"),
+        ({"status": 401}, TransportAuthError, ClientResponseError, "401"),
+        ({"exception": True}, TransportError, ClientError, ""),
+    ],
+)
+async def test_call_api_transport_error_text_has_no_secrets(
+    client: AioRTMClient,
+    mock_response: aiointercept,
+    generate_url: Callable[..., str],
+    response_kwargs: dict[str, Any],
+    expected_exception: type[TransportError],
+    expected_client_error: type[ClientError],
+    expected_text: str,
+) -> None:
+    """Test that the transport error text has no API key, auth token or signature."""
+    url = generate_url(
+        api_key="test-api-key",
+        auth_token="test-token",
+        method="rtm.auth.checkToken",
+    )
+    api_sig = URL(url).query["api_sig"]
+    mock_response.get(url, **response_kwargs)
+
+    with pytest.raises(expected_exception) as err:
+        await client.rtm.api.check_token()
+
+    error_text = str(err.value)
+    traceback_text = "".join(traceback.format_exception(err.value))
+    for secret in (*SECRETS, api_sig):
+        assert secret not in error_text
+        assert secret not in traceback_text
+    assert expected_text in error_text
+    assert isinstance(err.value.client_error, expected_client_error)
 
 
 async def test_check_token(
