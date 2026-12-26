@@ -41,6 +41,51 @@ Install this via pip (or your favourite package manager):
 
 `pip install aiortm`
 
+## Usage
+
+You need an API key and a shared secret from the [Remember the Milk API](https://www.rememberthemilk.com/services/api/), and an authentication token for your account. To get the token, use the `aiortm authorize` command from the `cli` extra (see below). The example below gets the lists and adds a task.
+
+<!-- skip: next -->
+
+```python
+import asyncio
+
+from aiohttp import ClientSession
+
+from aiortm import AioRTMClient, Auth
+
+
+async def main() -> None:
+    async with ClientSession() as session:
+        auth = Auth(
+            client_session=session,
+            api_key="YOUR_API_KEY",
+            shared_secret="YOUR_SHARED_SECRET",
+            auth_token="YOUR_AUTH_TOKEN",
+        )
+        client = AioRTMClient(auth)
+
+        lists = (await client.rtm.lists.get_list()).lists
+        for task_list in lists:
+            print(task_list.id, task_list.name)
+
+        # Write methods need a timeline.
+        timeline = (await client.rtm.timelines.create()).timeline
+        result = await client.rtm.tasks.add(timeline=timeline, name="Buy milk")
+        print(result.task_list.taskseries[0].name)
+
+
+asyncio.run(main())
+```
+
+The `aiortm` command line tool needs the `cli` extra: `pip install "aiortm[cli]"`. It has these commands:
+
+- `aiortm authorize --api-key YOUR_API_KEY --secret YOUR_SHARED_SECRET`: get an authentication token. The command opens the RTM authorization page in a web browser and asks you to confirm when you have authorized the app. Then it saves the API key, the shared secret and the token in `credentials.json` in the current directory (change the path with `--credentials-file`). Keep this file private and do not add it to version control.
+- `aiortm check-token`: check the authentication token.
+- `aiortm api-method METHOD [name=value ...]`: call an API method, for example `aiortm api-method rtm.tasks.getList filter=status:incomplete`.
+
+The commands read the API key, the shared secret and the token from the credentials file, thus you can leave out these options after `authorize`. Run `aiortm --help` for the options.
+
 ## Credits
 
 [![Copier](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/copier-org/copier/master/img/badge/badge-grayscale-inverted-border-orange.json)](https://github.com/copier-org/copier)
