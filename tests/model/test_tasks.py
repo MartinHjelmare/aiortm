@@ -10,6 +10,7 @@ from aiointercept import aiointercept
 import pytest
 
 from aiortm.client import AioRTMClient
+from aiortm.model.tasks import TaskResponse
 from tests.util import load_fixture
 
 
@@ -228,6 +229,34 @@ async def test_tasks_get_list(
     assert result.tasks.task_list[0].taskseries[0].task[
         0
     ].added == datetime.fromisoformat("2023-01-02T01:55:25+00:00")
+
+
+@pytest.mark.parametrize(
+    ("postponed_value", "postponed"),
+    [
+        ("0", 0),
+        ("1", 1),
+        ("2", 2),
+    ],
+)
+def test_task_response_postponed(postponed_value: str, postponed: int) -> None:
+    """Test that postponed is parsed as the number of times a task was postponed."""
+    task = TaskResponse.from_dict(
+        {
+            "id": "924832826",
+            "due": "",
+            "has_due_time": "0",
+            "added": "2023-01-02T01:55:25Z",
+            "completed": "",
+            "deleted": "",
+            "priority": "N",
+            "postponed": postponed_value,
+            "estimate": "",
+        },
+    )
+
+    assert task.postponed == postponed
+    assert type(task.postponed) is int
 
 
 async def test_tasks_set_name(
