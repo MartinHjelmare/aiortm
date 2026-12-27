@@ -1,6 +1,9 @@
 """Test the exceptions module."""
 
+from collections.abc import Callable
+import copy
 from datetime import UTC, datetime
+import pickle
 from unittest.mock import patch
 
 from aiohttp import (
@@ -15,6 +18,7 @@ from yarl import URL
 
 from aiortm.exceptions import (
     RateLimitError,
+    TransportAuthError,
     TransportError,
     TransportResponseError,
     TransportTimeoutError,
@@ -41,6 +45,13 @@ APOSTROPHE_URL = str(
 )
 
 
+def assert_no_client_error(error: TransportError, client_error: BaseException) -> None:
+    """Assert that the error does not keep the client error."""
+    assert not hasattr(error, "client_error")
+    assert client_error not in error.args
+    assert client_error not in vars(error).values()
+
+
 def test_transport_response_error_text() -> None:
     """Test that the response error text has the status and no secrets."""
     url = URL(SECRET_URL)
@@ -55,7 +66,8 @@ def test_transport_response_error_text() -> None:
     error = TransportResponseError(client_error)
 
     assert str(error) == "502, message='Bad Gateway'"
-    assert error.client_error is client_error
+    assert error.status == 502
+    assert_no_client_error(error, client_error)
 
 
 @pytest.mark.parametrize(
@@ -98,7 +110,7 @@ def test_transport_error_text(client_error: ClientError, expected_text: str) -> 
     assert str(error) == expected_text
     for secret in (*SECRETS, "SECRETNAME"):
         assert secret not in str(error)
-    assert error.client_error is client_error
+    assert_no_client_error(error, client_error)
 
 
 @pytest.mark.parametrize(
@@ -123,7 +135,7 @@ def test_transport_timeout_error(
     assert str(error) == expected_text
     for secret in SECRETS:
         assert secret not in str(error)
-    assert error.client_error is client_error
+    assert_no_client_error(error, client_error)
 
 
 @pytest.mark.parametrize(
@@ -175,4 +187,55 @@ def test_rate_limit_error(
 
     assert error.retry_after == retry_after
     assert str(error) == expected_text
-    assert error.client_error is client_error
+    assert error.status == 503
+    assert_no_client_error(error, client_error)
+
+
+def _create_response_error(status: int) -> ClientResponseError:
+    """Return a client response error with secrets in the URL."""
+    url = URL(SECRET_URL)
+    return ClientResponseError(
+        RequestInfo(url, "GET", CIMultiDictProxy(CIMultiDict()), url),
+        (),
+        status=status,
+        message="Message",
+        headers=CIMultiDictProxy(CIMultiDict({"Retry-After": "30"})),
+    )
+
+
+@pytest.mark.parametrize(
+    "duplicate",
+    [
+        copy.copy,
+        copy.deepcopy,
+        lambda error: pickle.loads(pickle.dumps(error)),  # noqa: S301
+    ],
+    ids=["copy", "deepcopy", "pickle"],
+)
+@pytest.mark.parametrize(
+    ("error", "expected_attributes"),
+    [
+        (TransportError(ClientError("Failed"), "extra"), {}),
+        (TransportTimeoutError(TimeoutError()), {}),
+        (TransportResponseError(_create_response_error(500)), {"status": 500}),
+        (TransportAuthError(_create_response_error(401)), {"status": 401}),
+        (
+            RateLimitError(_create_response_error(503)),
+            {"status": 503, "retry_after": 30.0},
+        ),
+    ],
+    ids=lambda value: type(value).__name__,
+)
+def test_duplicate_transport_error(
+    error: TransportError,
+    expected_attributes: dict[str, float],
+    duplicate: Callable[[TransportError], TransportError],
+) -> None:
+    """Test that a transport error can be copied and pickled."""
+    result = duplicate(error)
+
+    assert result is not error
+    assert type(result) is type(error)
+    assert result.args == error.args
+    assert str(result) == str(error)
+    assert vars(result) == expected_attributes

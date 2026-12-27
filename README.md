@@ -80,7 +80,7 @@ asyncio.run(main())
 
 ### Rate limit
 
-The Remember the Milk API [limits](https://www.rememberthemilk.com/services/api/ratelimit.rtm) each client (IP address and API key) to an average of 1 request per second, with bursts of up to 3 requests per second. aiortm does not limit or retry requests. It raises `RateLimitError` when the API rejects a request with the HTTP status 503 or 429. Catch this exception and wait before you send the request again. The `retry_after` attribute is the number of seconds to wait, or `None` if the API did not give a time. A 503 can also mean that the API is unavailable for another reason.
+The Remember the Milk API [limits](https://www.rememberthemilk.com/services/api/ratelimit.rtm) each client (IP address and API key) to an average of 1 request per second, with bursts of up to 3 requests per second. aiortm does not limit or retry requests. It raises `RateLimitError` when the API rejects a request with the HTTP status 503 or 429. Catch this exception and wait before you send the request again. The `retry_after` attribute is the number of seconds to wait, or `None` if the API did not give a time. A 503 can also mean that the API is unavailable for another reason. The `status` attribute of `TransportResponseError` and its subclasses, `RateLimitError` included, is the HTTP status of the response.
 
 ### Command line
 
