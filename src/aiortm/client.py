@@ -21,6 +21,7 @@ from .exceptions import (
     APIAuthError,
     APIResponseError,
     InvalidResponseError,
+    RateLimitError,
     TransportAuthError,
     TransportError,
     TransportResponseError,
@@ -124,9 +125,7 @@ class Auth:
         # Raise from None: the aiohttp exception text has the request URL,
         # with the API key, the auth token and the signature in the query string.
         except ClientResponseError as err:
-            if err.status in (HTTPStatus.FORBIDDEN, HTTPStatus.UNAUTHORIZED):
-                raise TransportAuthError(err) from None
-            raise TransportResponseError(err) from None
+            raise _create_transport_response_error(err) from None
         # aiohttp timeout errors are both a ClientError and a TimeoutError.
         except TimeoutError as err:
             raise TransportTimeoutError(err) from None
@@ -159,6 +158,20 @@ class Auth:
         )
         data = f"{self._shared_secret}{param_string}".encode()
         return hashlib.md5(data).hexdigest()  # noqa: S324
+
+
+def _create_transport_response_error(
+    client_error: ClientResponseError,
+) -> TransportResponseError:
+    """Return the exception that matches the HTTP status of the client error."""
+    if client_error.status in (HTTPStatus.FORBIDDEN, HTTPStatus.UNAUTHORIZED):
+        return TransportAuthError(client_error)
+    if client_error.status in (
+        HTTPStatus.TOO_MANY_REQUESTS,
+        HTTPStatus.SERVICE_UNAVAILABLE,
+    ):
+        return RateLimitError(client_error)
+    return TransportResponseError(client_error)
 
 
 def _parse_response_text(response_text: str) -> dict[str, Any]:

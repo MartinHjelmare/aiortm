@@ -1,5 +1,7 @@
 """Provide exceptions raised by aiortm."""
 
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 import re
 from typing import Any
 
@@ -22,6 +24,25 @@ def _safe_client_error_text(client_error: ClientError | TimeoutError) -> str:
         return f"{client_error.status}, message={client_error.message!r}"
     text = _QUERY_STRING_PATTERN.sub("", str(client_error))
     return text or type(client_error).__name__
+
+
+def _parse_retry_after(value: str | None) -> float | None:
+    """Return the number of seconds to wait from a Retry-After header value.
+
+    The value is a number of seconds or an HTTP date.
+    Return None if the value is missing or can't be parsed.
+    """
+    if value is None:
+        return None
+    try:
+        if value.isdecimal():
+            return float(int(value))
+        retry_at = parsedate_to_datetime(value)
+    except (OverflowError, ValueError):
+        return None
+    if retry_at.tzinfo is None:
+        retry_at = retry_at.replace(tzinfo=UTC)
+    return max(0.0, (retry_at - datetime.now(UTC)).total_seconds())
 
 
 class TransportError(AioRTMError):
@@ -88,6 +109,36 @@ class TransportResponseError(TransportError, ResponseError):
         """Set up the instance."""
         super().__init__(client_error, *args)
         self.client_error = client_error
+
+
+class RateLimitError(TransportResponseError):
+    """Represent a request that was rejected for the rate limit.
+
+    The API allows an average of 1 request per second
+    for each IP address and API key.
+    It responds with the HTTP status 503 when a client is above the limit.
+    A 503 can also mean that the service is unavailable for another reason.
+    The HTTP status 429 also raises this exception.
+
+    The request is not retried.
+    The retry_after attribute is the number of seconds to wait before a retry,
+    or None when the response has no valid Retry-After header.
+    """
+
+    def __init__(self, client_error: ClientResponseError, *args: Any) -> None:  # noqa: ANN401
+        """Set up the instance."""
+        super().__init__(client_error, *args)
+        headers = client_error.headers
+        self.retry_after = _parse_retry_after(
+            headers.get("Retry-After") if headers is not None else None,
+        )
+
+    def __str__(self) -> str:
+        """Return the text of the exception."""
+        text = super().__str__()
+        if self.retry_after is None:
+            return text
+        return f"{text}, retry after {self.retry_after:.0f} seconds"
 
 
 class APIAuthError(APIResponseError, AuthError):
