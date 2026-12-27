@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.23.0 (2026-12-27)
+
+### Features
+
+- Report deleted tasks in tasks.get_list with last_sync
+  ([#242](https://github.com/MartinHjelmare/aiortm/pull/242),
+  [`0e7115b`](https://github.com/MartinHjelmare/aiortm/commit/0e7115bbace254648b6417ebeb7e12a2b95e72b6))
+
+
 ## v0.22.0 (2026-12-27)
 
 ### Bug Fixes
