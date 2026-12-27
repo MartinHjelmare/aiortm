@@ -110,6 +110,51 @@ class TaskSeriesResponse(BaseModel):
 
 
 @dataclass
+class DeletedTaskResponse(BaseModel):
+    """Represent a response for a deleted task."""
+
+    id: int
+    deleted: datetime = field(metadata={"deserialize": "ciso8601"})
+
+
+@dataclass
+class DeletedTaskSeriesResponse(BaseModel):
+    """Represent a response for a task series with deleted tasks."""
+
+    id: int
+    task: list[DeletedTaskResponse]
+
+
+def _dict_list(value: object, key: str) -> list[dict[str, Any]]:
+    """Return the dicts in a part of the deleted element as a list.
+
+    RTM can send one item as a dict in place of a list with one item.
+    An empty value gives an empty list. Raise ValueError for another value,
+    also for an item in a list that is not a dict with keys, because the JSON
+    form of the deleted element is not documented.
+    Do not put the value in the error text.
+    """
+    if value in ("", None, [], {}):
+        return []
+    if isinstance(value, dict):
+        return [value]
+    if isinstance(value, list) and all(
+        isinstance(item, dict) and item for item in value
+    ):
+        return value
+    msg = f"Unexpected value for {key} in the deleted element"
+    raise ValueError(msg)
+
+
+def _required(item: dict[str, Any], key: str) -> object:
+    """Return the value of a key that a part of the deleted element must have."""
+    if key not in item:
+        msg = f"Missing {key} in the deleted element"
+        raise ValueError(msg)
+    return item[key]
+
+
+@dataclass
 class TaskListResponse(BaseModel):
     """Represent a response for a task list."""
 
@@ -119,6 +164,38 @@ class TaskListResponse(BaseModel):
         metadata={"deserialize": "ciso8601"},
         default=None,
     )
+    deleted: list[DeletedTaskSeriesResponse] = field(default_factory=list)
+
+    @classmethod
+    def __pre_deserialize__(cls, d: dict[Any, Any]) -> dict[Any, Any]:
+        """Flatten the deleted element of a last_sync response.
+
+        RTM sends the tasks that were deleted since last_sync in a deleted
+        element of the list: deleted > taskseries > task.
+        A task also has a deleted attribute with a time text: leave that as it is.
+        An empty value gives an empty list. Another shape raises ValueError,
+        thus get_list raises InvalidResponseError and no deletion is missed.
+        """
+        if "deleted" not in d or "taskseries" not in d:
+            # The hook of BaseModel calls this hook for the nested dicts too.
+            # Only a list dict has both deleted and taskseries. RTM sends
+            # taskseries, or RootTaskResponse adds it when it is missing.
+            return super().__pre_deserialize__(d)
+        deleted_series: list[dict[str, Any]] = []
+        for deleted_item in _dict_list(d["deleted"], "deleted"):
+            for series in _dict_list(
+                _required(deleted_item, "taskseries"),
+                "taskseries",
+            ):
+                tasks = _dict_list(_required(series, "task"), "task")
+                # A series without deleted tasks is not a deletion: skip it.
+                if tasks:
+                    deleted_series.append(
+                        {**series, "task": [{**task} for task in tasks]},
+                    )
+        # Copy the deleted series and tasks: the deleted element of the caller
+        # stays as it is, thus a second parse gives the same result.
+        return super().__pre_deserialize__({**d, "deleted": deleted_series})
 
 
 @dataclass
@@ -126,12 +203,18 @@ class RootTaskResponse(BaseModel):
     """Represent a response for the root tasks object."""
 
     rev: str
-    task_list: list[TaskListResponse] = field(metadata=field_options(alias="list"))
+    task_list: list[TaskListResponse] = field(
+        metadata=field_options(alias="list"),
+        default_factory=list,
+    )
 
     @classmethod
     def __pre_deserialize__(cls, d: dict[Any, Any]) -> dict[Any, Any]:
-        """Ensure that taskseries exist."""
-        task_list = d["list"]
+        """Ensure that taskseries exist.
+
+        A last_sync response can have no list when nothing changed.
+        """
+        task_list = d.get("list", [])
         for item in task_list:
             if "taskseries" not in item:
                 item["taskseries"] = []

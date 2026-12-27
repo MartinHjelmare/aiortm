@@ -1,0 +1,75 @@
+{
+  "rsp": {
+    "stat": "ok",
+    "tasks": {
+      "rev": "828de7te6o7skrgkhnd0jxkwi9e8orv",
+      "list": [
+        {
+          "id": "48730705",
+          "current": "2022-05-18T14:27:08Z",
+          "taskseries": [
+            {
+              "id": "493137362",
+              "created": "2023-01-02T01:55:25Z",
+              "modified": "2023-01-02T01:55:25Z",
+              "name": "Test task",
+              "source": "api:test-api-key",
+              "url": "",
+              "location_id": "",
+              "tags": [],
+              "participants": [],
+              "notes": [],
+              "task": [
+                {
+                  "id": "924832826",
+                  "due": "",
+                  "has_due_time": "0",
+                  "added": "2023-01-02T01:55:25Z",
+                  "completed": "",
+                  "deleted": "",
+                  "priority": "N",
+                  "postponed": "0",
+                  "estimate": ""
+                }
+              ]
+            }
+          ],
+          "deleted": [
+            {
+              "taskseries": [
+                {
+                  "id": "475830808",
+                  "task": [
+                    {
+                      "id": "878061281",
+                      "deleted": "2022-05-19T10:00:00Z"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "48730706",
+          "current": "2022-05-18T14:27:08Z",
+          "deleted": [
+            {
+              "taskseries": [
+                {
+                  "id": "650390",
+                  "task": [
+                    {
+                      "id": "815255",
+                      "deleted": "2022-05-20T11:30:00Z"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
