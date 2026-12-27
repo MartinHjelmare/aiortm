@@ -2,6 +2,25 @@
 
 <!-- version list -->
 
+## v0.24.0 (2026-12-27)
+
+### Bug Fixes
+
+- Normalise RTM responses in one module ([#244](https://github.com/MartinHjelmare/aiortm/pull/244),
+  [`2f37e66`](https://github.com/MartinHjelmare/aiortm/commit/2f37e6604cad88148690ecc46a461b80134dc858))
+
+### Features
+
+- Return a typed model from get_token and check_token
+  ([#243](https://github.com/MartinHjelmare/aiortm/pull/243),
+  [`ba5ca0a`](https://github.com/MartinHjelmare/aiortm/commit/ba5ca0aa5745ba1833533349acccc706c226a2b9))
+
+### Breaking Changes
+
+- Auth.get_token and Auth.check_token return AuthResponse in place of a dict. Read attributes in
+  place of keys, for example result.user.id in place of result["user"]["id"].
+
+
 ## v0.23.0 (2026-12-27)
 
 ### Features
