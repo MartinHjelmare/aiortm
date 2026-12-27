@@ -53,12 +53,24 @@ def _parse_retry_after(value: str | None) -> float | None:
     return max(0.0, (retry_at - datetime.now(UTC)).total_seconds())
 
 
+def _restore_transport_error[TransportErrorT: TransportError](
+    error_type: type[TransportErrorT],
+    args: tuple[Any, ...],
+) -> TransportErrorT:
+    """Return a transport error with the args, without a call of __init__."""
+    error = error_type.__new__(error_type)
+    error.args = args
+    return error
+
+
 class TransportError(AioRTMError):
     """Represent a transport error.
 
-    The client_error attribute is the original aiohttp exception,
+    The client_error argument is the original aiohttp exception,
     or the TimeoutError when the request timed out.
-    It can hold the request URL with the API key, the auth token and the signature.
+    The exception text is made from it, without the request query string.
+    The original exception is not kept, because it can hold the request URL
+    with the API key, the auth token and the signature.
     """
 
     def __init__(
@@ -68,22 +80,26 @@ class TransportError(AioRTMError):
     ) -> None:
         """Set up the instance."""
         super().__init__(_safe_client_error_text(client_error), *args)
-        self.client_error = client_error
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        """Return the data for a copy or a pickle of the exception.
+
+        The default calls the class with the args.
+        That is not possible here, because the args have the text
+        and not the original exception.
+        """
+        return _restore_transport_error, (type(self), self.args), self.__dict__
 
 
 class TransportTimeoutError(TransportError, TimeoutError):
     """Represent a timeout of the request.
 
     It is also a TimeoutError.
-    The client_error attribute is the original TimeoutError.
     """
-
-    client_error: TimeoutError
 
     def __init__(self, client_error: TimeoutError, *args: Any) -> None:  # noqa: ANN401
         """Set up the instance."""
         super().__init__(client_error, *args)
-        self.client_error = client_error
 
 
 class ResponseError(AioRTMError):
@@ -115,15 +131,13 @@ class APIResponseError(ResponseError):
 class TransportResponseError(TransportError, ResponseError):
     """Represent a response with an HTTP error status.
 
-    The client_error attribute is the original aiohttp ClientResponseError.
+    The status attribute is the HTTP status of the response.
     """
-
-    client_error: ClientResponseError
 
     def __init__(self, client_error: ClientResponseError, *args: Any) -> None:  # noqa: ANN401
         """Set up the instance."""
         super().__init__(client_error, *args)
-        self.client_error = client_error
+        self.status: int = client_error.status
 
 
 class RateLimitError(TransportResponseError):

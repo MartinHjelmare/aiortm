@@ -18,6 +18,7 @@ from aiohttp import (
 from yarl import URL
 
 from .exceptions import (
+    AioRTMError,
     APIAuthError,
     APIResponseError,
     InvalidResponseError,
@@ -137,21 +138,35 @@ class Auth:
             key: value for key, value in all_params.items() if value is not None
         } | {"format": "json"}
         all_params |= {"api_sig": self._sign_request(all_params)}
+        error: AioRTMError | None = None
+        # Raise after the except block, so that the original exception
+        # is not the context of the raised exception.
+        # The raised exception keeps no reference to it in its attributes,
+        # its args, its cause or its context.
+        # The frames of its traceback still have the request parameters.
+        # The aiohttp exception has the request URL, with the API key,
+        # the auth token and the signature in the query string.
+        # The UnicodeDecodeError has the response body, with the auth token
+        # in an auth response.
         try:
             response = await self.request(REST_URL, params=all_params)
             response.raise_for_status()
             response_text = await response.text()
-        # Raise from None: the aiohttp exception text has the request URL,
-        # with the API key, the auth token and the signature in the query string.
         except ClientResponseError as err:
-            raise _create_transport_response_error(err) from None
+            error = _create_transport_response_error(err)
         # aiohttp timeout errors are both a ClientError and a TimeoutError.
         except TimeoutError as err:
-            raise TransportTimeoutError(err) from None
+            error = TransportTimeoutError(err)
         except ClientError as err:
-            raise TransportError(err) from None
+            error = TransportError(err)
         except UnicodeDecodeError:
-            raise InvalidResponseError("The response can't be decoded") from None
+            error = InvalidResponseError("The response can't be decoded")
+        if error is not None:
+            try:
+                raise error
+            finally:
+                # Break the cycle from the traceback frame to the error.
+                del error
 
         if "rtm.auth" not in api_method and _LOGGER.isEnabledFor(logging.DEBUG):
             _LOGGER.debug(
@@ -202,10 +217,15 @@ def _parse_response_text(response_text: str) -> dict[str, Any]:
     """
     # API doesn't return a JSON encoded response.
     # It's text/javascript mimetype but with a JSON string in the text.
+    # Raise after the except block, so that the JSONDecodeError,
+    # which has the response text, is not the context of the raised exception.
+    valid_json = True
     try:
         response_data = json.loads(response_text)
     except ValueError:
-        raise InvalidResponseError("The response is not valid JSON") from None
+        valid_json = False
+    if not valid_json:
+        raise InvalidResponseError("The response is not valid JSON")
 
     data = response_data.get("rsp") if isinstance(response_data, dict) else None
     if not isinstance(data, dict):

@@ -7,13 +7,14 @@ from collections.abc import Callable
 import logging
 import traceback
 from typing import Any
+from unittest.mock import patch
 
-from aiohttp import ClientError, ClientResponseError, ClientSession, ClientTimeout
+from aiohttp import ClientError, ClientSession, ClientTimeout, ServerTimeoutError
 from aiointercept import CallbackResult, aiointercept
 import pytest
 from yarl import URL
 
-from aiortm.client import AioRTMClient, Auth
+from aiortm.client import REST_URL, AioRTMClient, Auth
 from aiortm.exceptions import (
     AioRTMError,
     APIAuthError,
@@ -155,7 +156,7 @@ async def test_call_api_transport_response_error(
         await client.rtm.api.check_token()
 
     assert not isinstance(err.value, RateLimitError)
-    assert err.value.client_error.status == 500
+    assert err.value.status == 500
 
 
 @pytest.mark.parametrize("status", [429, 503])
@@ -186,7 +187,7 @@ async def test_call_api_rate_limit_error(
         await client.rtm.api.check_token()
 
     assert isinstance(err.value, TransportResponseError)
-    assert err.value.client_error.status == status
+    assert err.value.status == status
     assert err.value.retry_after == retry_after
 
 
@@ -253,11 +254,11 @@ async def test_call_api_transport_connection_error(
 
 
 @pytest.mark.parametrize(
-    ("response_kwargs", "expected_exception", "expected_client_error", "expected_text"),
+    ("response_kwargs", "expected_exception", "expected_text"),
     [
-        ({"status": 502}, TransportResponseError, ClientResponseError, "502"),
-        ({"status": 401}, TransportAuthError, ClientResponseError, "401"),
-        ({"exception": True}, TransportError, ClientError, ""),
+        ({"status": 502}, TransportResponseError, "502, message='Bad Gateway'"),
+        ({"status": 401}, TransportAuthError, "401, message='Unauthorized'"),
+        ({"exception": True}, TransportError, "Server disconnected"),
     ],
 )
 async def test_call_api_transport_error_text_has_no_secrets(
@@ -266,7 +267,6 @@ async def test_call_api_transport_error_text_has_no_secrets(
     generate_url: Callable[..., str],
     response_kwargs: dict[str, Any],
     expected_exception: type[TransportError],
-    expected_client_error: type[ClientError],
     expected_text: str,
 ) -> None:
     """Test that the transport error text has no API key, auth token or signature."""
@@ -286,8 +286,132 @@ async def test_call_api_transport_error_text_has_no_secrets(
     for secret in (*SECRETS, api_sig):
         assert secret not in error_text
         assert secret not in traceback_text
-    assert expected_text in error_text
-    assert isinstance(err.value.client_error, expected_client_error)
+    assert error_text == expected_text
+
+
+def assert_no_kept_exception(
+    error: BaseException,
+    secrets: tuple[str, ...],
+) -> None:
+    """Assert that the error keeps no other exception and no secret.
+
+    Check the attributes, the args, the cause and the context.
+    The frames of the traceback are not checked.
+    """
+    assert error.__cause__ is None
+    assert error.__context__ is None
+    texts = [str(error), repr(error), repr(error.args), repr(vars(error))]
+    for value in vars(error).values():
+        assert not isinstance(value, BaseException)
+    for secret in secrets:
+        for text in texts:
+            assert secret not in text
+
+
+@pytest.mark.parametrize(
+    ("response_kwargs", "expected_exception", "expected_text"),
+    [
+        (
+            {"status": 500},
+            TransportResponseError,
+            "500, message='Internal Server Error'",
+        ),
+        ({"status": 429}, RateLimitError, "429, message='Too Many Requests'"),
+        ({"status": 503}, RateLimitError, "503, message='Service Unavailable'"),
+        ({"status": 401}, TransportAuthError, "401, message='Unauthorized'"),
+        ({"status": 403}, TransportAuthError, "403, message='Forbidden'"),
+        ({"exception": True}, TransportError, "Server disconnected"),
+        (
+            {
+                "body": b"\xfftest-token",
+                "headers": {"Content-Type": "text/javascript; charset=utf-8"},
+                "content_type": None,
+            },
+            InvalidResponseError,
+            "The response can't be decoded",
+        ),
+        (
+            {"body": "not json test-token"},
+            InvalidResponseError,
+            "The response is not valid JSON",
+        ),
+    ],
+)
+async def test_call_api_error_has_no_original_exception(
+    client: AioRTMClient,
+    mock_response: aiointercept,
+    generate_url: Callable[..., str],
+    response_kwargs: dict[str, Any],
+    expected_exception: type[AioRTMError],
+    expected_text: str,
+) -> None:
+    """Test that a failed request raises an error without the original exception.
+
+    The original exception can hold the request URL with the secrets,
+    or the response body with the auth token.
+    """
+    url = generate_url(
+        api_key="test-api-key",
+        auth_token="test-token",
+        method="rtm.auth.checkToken",
+    )
+    api_sig = URL(url).query["api_sig"]
+    mock_response.get(url, **response_kwargs)
+
+    with pytest.raises(expected_exception) as err:
+        await client.rtm.api.check_token()
+
+    assert str(err.value) == expected_text
+    if "status" in response_kwargs:
+        assert isinstance(err.value, TransportResponseError)
+        assert err.value.status == response_kwargs["status"]
+    assert_no_kept_exception(err.value, (*SECRETS, api_sig))
+    assert not hasattr(err.value, "client_error")
+
+
+@pytest.mark.parametrize(
+    ("error_type", "error_text", "expected_exception", "expected_text"),
+    [
+        (
+            ClientError,
+            "Error for url='{url}'",
+            TransportError,
+            f"Error for url='{REST_URL}'",
+        ),
+        (
+            ServerTimeoutError,
+            "Timeout for url='{url}'",
+            TransportTimeoutError,
+            f"Timeout for url='{REST_URL}'",
+        ),
+        (TimeoutError, "{url}", TransportTimeoutError, REST_URL),
+    ],
+)
+async def test_call_api_request_error_has_no_original_exception(
+    client: AioRTMClient,
+    generate_url: Callable[..., str],
+    error_type: type[Exception],
+    error_text: str,
+    expected_exception: type[TransportError],
+    expected_text: str,
+) -> None:
+    """Test that a request error with the URL in its text is not kept."""
+    url = generate_url(
+        api_key="test-api-key",
+        auth_token="test-token",
+        method="rtm.auth.checkToken",
+    )
+    api_sig = URL(url).query["api_sig"]
+    raised_error = error_type(error_text.format(url=url))
+
+    with (
+        patch.object(client.rtm.api, "request", side_effect=raised_error),
+        pytest.raises(expected_exception) as err,
+    ):
+        await client.rtm.api.check_token()
+
+    assert str(err.value) == expected_text
+    assert_no_kept_exception(err.value, (*SECRETS, api_sig))
 
 
 async def test_check_token(
@@ -512,9 +636,8 @@ async def test_call_api_timeout(
         release.set()
 
     assert isinstance(err.value, TimeoutError)
-    assert isinstance(err.value.client_error, TimeoutError)
-    assert str(err.value) == type(err.value.client_error).__name__
-    assert "test-token" not in str(err.value)
+    assert str(err.value) == "TimeoutError"
+    assert_no_kept_exception(err.value, SECRETS)
 
 
 async def test_request_timeout_of_caller(
