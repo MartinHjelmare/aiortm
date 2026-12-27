@@ -111,6 +111,32 @@ async def test_get_token(
     assert "test-token" not in repr(result)
 
 
+@pytest.mark.parametrize(
+    ("params", "expected_params"),
+    [
+        ({}, {"api_key": "test-api-key"}),
+        ({"api_key": "other-api-key"}, {"api_key": "other-api-key"}),
+    ],
+)
+async def test_call_api_api_key(
+    client: AioRTMClient,
+    mock_response: aiointercept,
+    get_frob: str,
+    generate_url: Callable[..., str],
+    params: dict[str, Any],
+    expected_params: dict[str, Any],
+) -> None:
+    """Test that call_api sends the API key and that api_key replaces it."""
+    mock_response.get(
+        generate_url(method="rtm.auth.getFrob", **expected_params),
+        body=get_frob,
+    )
+
+    result = await client.rtm.api.call_api("rtm.auth.getFrob", **params)
+
+    assert result["frob"] == "test-frob"
+
+
 async def test_call_api_transport_response_error(
     client: AioRTMClient,
     mock_response: aiointercept,

@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal
 
 from mashumaro import field_options
+from mashumaro.config import BaseConfig
 from mashumaro.mixins.json import DataClassJSONMixin
 
+from ._api import ApiGroup
 from ._normalize import (
     deleted_dict_list,
     deleted_required,
@@ -19,10 +21,7 @@ from ._normalize import (
     nullable_keys,
     unwrap_list,
 )
-from .response import BaseResponse, TransactionResponse, parse_response
-
-if TYPE_CHECKING:
-    from aiortm.client import Auth
+from .response import BaseResponse, TransactionResponse
 
 
 @dataclass
@@ -32,7 +31,21 @@ class BaseModel(DataClassJSONMixin):
     Only the fields that can be None get None for an empty text.
     A pre-deserialize hook changes only the fields of its own model
     and returns a copy: the data of the caller stays as it is.
+    Each datetime field is parsed with ciso8601.
     """
+
+    class Config(BaseConfig):
+        """Configure the deserialization of the model.
+
+        A subclass with its own Config must subclass this Config,
+        or its datetime fields are not parsed with ciso8601.
+        """
+
+        # BaseConfig declares this attribute without ClassVar,
+        # thus a ClassVar annotation here fails the type check.
+        serialization_strategy = {  # noqa: RUF012
+            datetime: {"deserialize": "ciso8601"},
+        }
 
     @classmethod
     def __pre_deserialize__(cls, d: dict[Any, Any]) -> dict[Any, Any]:
@@ -47,8 +60,8 @@ class NoteResponse(BaseModel):
     """Represent a response for a note."""
 
     id: int
-    created: datetime = field(metadata={"deserialize": "ciso8601"})
-    modified: datetime = field(metadata={"deserialize": "ciso8601"})
+    created: datetime
+    modified: datetime
     title: str | None = None
     body: str | None = field(metadata=field_options(alias="$t"), default=None)
 
@@ -59,18 +72,12 @@ class TaskResponse(BaseModel):
 
     id: int
     has_due_time: bool
-    added: datetime = field(metadata={"deserialize": "ciso8601"})
+    added: datetime
     priority: Literal["N", "1", "2", "3"]
     postponed: int
-    due: datetime | None = field(metadata={"deserialize": "ciso8601"}, default=None)
-    completed: datetime | None = field(
-        metadata={"deserialize": "ciso8601"},
-        default=None,
-    )
-    deleted: datetime | None = field(
-        metadata={"deserialize": "ciso8601"},
-        default=None,
-    )
+    due: datetime | None = None
+    completed: datetime | None = None
+    deleted: datetime | None = None
     estimate: str | None = None
 
     @classmethod
@@ -86,8 +93,8 @@ class TaskSeriesResponse(BaseModel):
     """Represent a response for a task series."""
 
     id: int
-    created: datetime = field(metadata={"deserialize": "ciso8601"})
-    modified: datetime = field(metadata={"deserialize": "ciso8601"})
+    created: datetime
+    modified: datetime
     name: str
     source: str
     tags: list[str]
@@ -119,7 +126,7 @@ class DeletedTaskResponse(BaseModel):
     """Represent a response for a deleted task."""
 
     id: int
-    deleted: datetime = field(metadata={"deserialize": "ciso8601"})
+    deleted: datetime
 
 
 @dataclass
@@ -136,10 +143,7 @@ class TaskListResponse(BaseModel):
 
     id: int
     taskseries: list[TaskSeriesResponse]
-    current: datetime | None = field(
-        metadata={"deserialize": "ciso8601"},
-        default=None,
-    )
+    current: datetime | None = None
     deleted: list[DeletedTaskSeriesResponse] = field(default_factory=list)
 
     @classmethod
@@ -222,10 +226,8 @@ class TasksResponse(BaseResponse):
 
 
 @dataclass
-class Notes:
+class Notes(ApiGroup):
     """Represent the task notes model."""
-
-    api: Auth
 
     async def add(
         self,
@@ -238,8 +240,9 @@ class Notes:
         text: str,
     ) -> NoteModifiedResponse:
         """Add a note to a task."""
-        result = await self.api.call_api_auth(
+        return await self._call(
             "rtm.tasks.notes.add",
+            NoteModifiedResponse,
             timeline=timeline,
             list_id=list_id,
             taskseries_id=taskseries_id,
@@ -247,7 +250,6 @@ class Notes:
             note_title=title,
             note_text=text,
         )
-        return parse_response(NoteModifiedResponse, result)
 
     async def edit(
         self,
@@ -258,14 +260,14 @@ class Notes:
         text: str,
     ) -> NoteModifiedResponse:
         """Edit a note."""
-        result = await self.api.call_api_auth(
+        return await self._call(
             "rtm.tasks.notes.edit",
+            NoteModifiedResponse,
             timeline=timeline,
             note_id=note_id,
             note_title=title,
             note_text=text,
         )
-        return parse_response(NoteModifiedResponse, result)
 
     async def delete(
         self,
@@ -274,24 +276,32 @@ class Notes:
         note_id: int,
     ) -> NoteDeleteResponse:
         """Delete a note."""
-        result = await self.api.call_api_auth(
+        return await self._call(
             "rtm.tasks.notes.delete",
+            NoteDeleteResponse,
             timeline=timeline,
             note_id=note_id,
         )
-        return parse_response(NoteDeleteResponse, result)
 
 
 @dataclass
-class Tasks:
+class Tasks(ApiGroup):
     """Represent the tasks model."""
 
-    api: Auth
     notes: Notes = field(init=False)
 
     def __post_init__(self) -> None:
         """Set up the instance."""
         self.notes = Notes(self.api)
+
+    async def _modify_task(
+        self,
+        api_method: str,
+        /,
+        **params: Any,  # noqa: ANN401
+    ) -> TaskModifiedResponse:
+        """Call an API method that modifies a task."""
+        return await self._call(api_method, TaskModifiedResponse, **params)
 
     async def add(
         self,
@@ -302,14 +312,13 @@ class Tasks:
         parse: bool | None = None,
     ) -> TaskModifiedResponse:
         """Add a task."""
-        result = await self.api.call_api_auth(
+        return await self._modify_task(
             "rtm.tasks.add",
             timeline=timeline,
             name=name,
             list_id=list_id,
             parse="1" if parse else None,
         )
-        return parse_response(TaskModifiedResponse, result)
 
     async def complete(
         self,
@@ -320,14 +329,13 @@ class Tasks:
         task_id: int,
     ) -> TaskModifiedResponse:
         """Complete a task."""
-        result = await self.api.call_api_auth(
+        return await self._modify_task(
             "rtm.tasks.complete",
             timeline=timeline,
             list_id=list_id,
             taskseries_id=taskseries_id,
             task_id=task_id,
         )
-        return parse_response(TaskModifiedResponse, result)
 
     async def uncomplete(
         self,
@@ -338,14 +346,13 @@ class Tasks:
         task_id: int,
     ) -> TaskModifiedResponse:
         """Uncomplete a task."""
-        result = await self.api.call_api_auth(
+        return await self._modify_task(
             "rtm.tasks.uncomplete",
             timeline=timeline,
             list_id=list_id,
             taskseries_id=taskseries_id,
             task_id=task_id,
         )
-        return parse_response(TaskModifiedResponse, result)
 
     async def delete(
         self,
@@ -356,14 +363,13 @@ class Tasks:
         task_id: int,
     ) -> TaskModifiedResponse:
         """Delete a task."""
-        result = await self.api.call_api_auth(
+        return await self._modify_task(
             "rtm.tasks.delete",
             timeline=timeline,
             list_id=list_id,
             taskseries_id=taskseries_id,
             task_id=task_id,
         )
-        return parse_response(TaskModifiedResponse, result)
 
     async def set_due_date(
         self,
@@ -387,7 +393,7 @@ class Tasks:
             due_string = due.isoformat()
         elif isinstance(due, str):
             due_string = due
-        result = await self.api.call_api_auth(
+        return await self._modify_task(
             "rtm.tasks.setDueDate",
             timeline=timeline,
             list_id=list_id,
@@ -397,7 +403,6 @@ class Tasks:
             has_due_time="1" if has_due_time else None,
             parse="1" if parse else None,
         )
-        return parse_response(TaskModifiedResponse, result)
 
     async def get_list(
         self,
@@ -415,13 +420,13 @@ class Tasks:
         if last_sync is not None:
             last_sync_string = last_sync.isoformat()
 
-        result = await self.api.call_api_auth(
+        return await self._call(
             "rtm.tasks.getList",
+            TasksResponse,
             list_id=list_id,
             filter=task_filter,
             last_sync=last_sync_string,
         )
-        return parse_response(TasksResponse, result)
 
     async def set_name(
         self,
@@ -433,7 +438,7 @@ class Tasks:
         name: str,
     ) -> TaskModifiedResponse:
         """Rename a task."""
-        result = await self.api.call_api_auth(
+        return await self._modify_task(
             "rtm.tasks.setName",
             timeline=timeline,
             list_id=list_id,
@@ -441,4 +446,3 @@ class Tasks:
             task_id=task_id,
             name=name,
         )
-        return parse_response(TaskModifiedResponse, result)

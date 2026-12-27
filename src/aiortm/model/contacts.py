@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from mashumaro.mixins.json import DataClassJSONMixin
 
+from ._api import ApiGroup
 from ._normalize import normalize_list
-from .response import BaseResponse, TransactionResponse, parse_response
-
-if TYPE_CHECKING:
-    from aiortm.client import Auth
+from .response import BaseResponse, TransactionResponse
 
 
 @dataclass
@@ -54,30 +52,27 @@ class ContactDeleteResponse(BaseResponse):
 
 
 @dataclass
-class Contacts:
+class Contacts(ApiGroup):
     """Represent the contacts model."""
-
-    api: Auth
 
     async def add(self, *, timeline: int, contact: str) -> ContactAddResponse:
         """Add a contact."""
-        result = await self.api.call_api_auth(
+        return await self._call(
             "rtm.contacts.add",
+            ContactAddResponse,
             timeline=timeline,
             contact=contact,
         )
-        return parse_response(ContactAddResponse, result)
 
     async def delete(self, *, timeline: int, contact_id: int) -> ContactDeleteResponse:
         """Delete a contact."""
-        result = await self.api.call_api_auth(
+        return await self._call(
             "rtm.contacts.delete",
+            ContactDeleteResponse,
             timeline=timeline,
             contact_id=contact_id,
         )
-        return parse_response(ContactDeleteResponse, result)
 
     async def get_list(self) -> ContactsResponse:
         """Get a list of contacts."""
-        result = await self.api.call_api_auth("rtm.contacts.getList")
-        return parse_response(ContactsResponse, result)
+        return await self._call("rtm.contacts.getList", ContactsResponse)
