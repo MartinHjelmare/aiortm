@@ -2,6 +2,21 @@
 
 <!-- version list -->
 
+## v0.25.1 (2026-12-27)
+
+### Bug Fixes
+
+- Keep response data out of the transport error text
+  ([#254](https://github.com/MartinHjelmare/aiortm/pull/254),
+  [`7e1dacb`](https://github.com/MartinHjelmare/aiortm/commit/7e1dacbf0b499806348840193438893ae5171059))
+
+### Documentation
+
+- Correct the release section of the contributing guide
+  ([#252](https://github.com/MartinHjelmare/aiortm/pull/252),
+  [`87652c8`](https://github.com/MartinHjelmare/aiortm/commit/87652c8edd5592fd7eccc7fa0919ee53f9c456bf))
+
+
 ## v0.25.0 (2026-12-27)
 
 ### Bug Fixes
