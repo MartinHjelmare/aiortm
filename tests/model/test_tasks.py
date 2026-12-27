@@ -13,7 +13,12 @@ import pytest
 
 from aiortm.client import AioRTMClient
 from aiortm.exceptions import InvalidResponseError
-from aiortm.model.tasks import TaskResponse
+from aiortm.model.tasks import (
+    DeletedTaskResponse,
+    DeletedTaskSeriesResponse,
+    TaskListResponse,
+    TaskResponse,
+)
 from tests.util import load_fixture
 
 
@@ -238,6 +243,221 @@ async def test_tasks_get_list(
     assert result.tasks.task_list[0].taskseries[0].task[
         0
     ].added == datetime.fromisoformat("2023-01-02T01:55:25+00:00")
+
+
+@pytest.mark.parametrize(
+    ("response", "deleted"),
+    [
+        (
+            "tasks/get_list_last_sync.json",
+            [[], [], [], []],
+        ),
+        (
+            "tasks/get_list_last_sync_deleted.json",
+            [
+                [
+                    DeletedTaskSeriesResponse(
+                        id=475830808,
+                        task=[
+                            DeletedTaskResponse(
+                                id=878061281,
+                                deleted=datetime.fromisoformat(
+                                    "2022-05-19T10:00:00+00:00",
+                                ),
+                            ),
+                        ],
+                    ),
+                ],
+                [
+                    DeletedTaskSeriesResponse(
+                        id=650390,
+                        task=[
+                            DeletedTaskResponse(
+                                id=815255,
+                                deleted=datetime.fromisoformat(
+                                    "2022-05-20T11:30:00+00:00",
+                                ),
+                            ),
+                        ],
+                    ),
+                ],
+            ],
+        ),
+    ],
+    indirect=["response"],
+    ids=["no_deleted", "deleted"],
+)
+async def test_tasks_get_list_last_sync_deleted(
+    client: AioRTMClient,
+    mock_response: aiointercept,
+    generate_url: Callable[..., str],
+    response: str,
+    deleted: list[list[DeletedTaskSeriesResponse]],
+) -> None:
+    """Test tasks get list with last_sync reports deleted tasks."""
+    mock_response.get(
+        generate_url(
+            api_key="test-api-key",
+            auth_token="test-token",
+            method="rtm.tasks.getList",
+            last_sync="2022-05-18T14:27:08+00:00",
+        ),
+        body=response,
+    )
+
+    result = await client.rtm.tasks.get_list(
+        last_sync=datetime.fromisoformat("2022-05-18T14:27:08+00:00"),
+    )
+
+    assert [task_list.deleted for task_list in result.tasks.task_list] == deleted
+    # The changed task series and the deleted attribute of a task are kept.
+    first_list = result.tasks.task_list[0]
+    assert first_list.taskseries[0].id == 493137362
+    assert first_list.taskseries[0].task[0].deleted is None
+
+
+async def test_tasks_get_list_last_sync_no_list(
+    client: AioRTMClient,
+    mock_response: aiointercept,
+    generate_url: Callable[..., str],
+) -> None:
+    """Test tasks get list with last_sync and a response without a list."""
+    mock_response.get(
+        generate_url(
+            api_key="test-api-key",
+            auth_token="test-token",
+            method="rtm.tasks.getList",
+            last_sync="2022-05-18T14:27:08+00:00",
+        ),
+        body=load_fixture("tasks/get_list_last_sync_no_list.json"),
+    )
+
+    result = await client.rtm.tasks.get_list(
+        last_sync=datetime.fromisoformat("2022-05-18T14:27:08+00:00"),
+    )
+
+    assert result.stat == "ok"
+    assert result.tasks.rev == "828de7te6o7skrgkhnd0jxkwi9e8orv"
+    assert result.tasks.task_list == []
+
+
+_DELETED_TASK = {"id": "815255", "deleted": "2015-05-08T14:26:47Z"}
+_DELETED_TASK_2 = {"id": "815256", "deleted": "2015-05-08T14:26:48Z"}
+_EXPECTED_DELETED_TASK = DeletedTaskResponse(
+    id=815255,
+    deleted=datetime.fromisoformat("2015-05-08T14:26:47+00:00"),
+)
+_EXPECTED_DELETED_TASK_2 = DeletedTaskResponse(
+    id=815256,
+    deleted=datetime.fromisoformat("2015-05-08T14:26:48+00:00"),
+)
+
+
+@pytest.mark.parametrize(
+    ("deleted", "expected"),
+    [
+        (
+            {"taskseries": {"id": "650390", "task": _DELETED_TASK}},
+            [DeletedTaskSeriesResponse(id=650390, task=[_EXPECTED_DELETED_TASK])],
+        ),
+        (
+            [{"taskseries": [{"id": "650390", "task": [_DELETED_TASK]}]}],
+            [DeletedTaskSeriesResponse(id=650390, task=[_EXPECTED_DELETED_TASK])],
+        ),
+        (
+            [
+                {"taskseries": [{"id": "650390", "task": [_DELETED_TASK]}]},
+                {"taskseries": {"id": "650391", "task": _DELETED_TASK_2}},
+            ],
+            [
+                DeletedTaskSeriesResponse(id=650390, task=[_EXPECTED_DELETED_TASK]),
+                DeletedTaskSeriesResponse(id=650391, task=[_EXPECTED_DELETED_TASK_2]),
+            ],
+        ),
+        (
+            {
+                "taskseries": [
+                    {"id": "650390", "task": [_DELETED_TASK, _DELETED_TASK_2]},
+                ],
+            },
+            [
+                DeletedTaskSeriesResponse(
+                    id=650390,
+                    task=[_EXPECTED_DELETED_TASK, _EXPECTED_DELETED_TASK_2],
+                ),
+            ],
+        ),
+        ({}, []),
+        ([], []),
+        ("", []),
+        (None, []),
+        ({"taskseries": ""}, []),
+        ({"taskseries": {"id": "650390", "task": ""}}, []),
+    ],
+)
+def test_task_list_response_deleted(
+    deleted: object,
+    expected: list[DeletedTaskSeriesResponse],
+) -> None:
+    """Test the forms of the deleted element of a task list."""
+    data = {"id": "48730705", "taskseries": [], "deleted": deleted}
+    task_list = TaskListResponse.from_dict(data)
+
+    assert task_list.deleted == expected
+    # A second parse of the same dict gives the same result.
+    assert TaskListResponse.from_dict(data).deleted == expected
+
+
+@pytest.mark.parametrize(
+    "deleted",
+    [
+        "0",
+        [""],
+        [{}],
+        [_DELETED_TASK],
+        {"id": "650390", "task": _DELETED_TASK},
+        {"taskseries": "650390"},
+        {"taskseries": {"id": "650390"}},
+        {"taskseries": [{"id": "650390", "task": [_DELETED_TASK, ""]}]},
+    ],
+)
+def test_task_list_response_deleted_unknown_shape(deleted: object) -> None:
+    """Test that a deleted element with an unknown shape raises an error."""
+    with pytest.raises(ValueError, match="the deleted element"):
+        TaskListResponse.from_dict(
+            {"id": "48730705", "taskseries": [], "deleted": deleted},
+        )
+
+
+async def test_tasks_get_list_last_sync_deleted_unknown_shape(
+    client: AioRTMClient,
+    mock_response: aiointercept,
+    generate_url: Callable[..., str],
+) -> None:
+    """Test that get_list raises InvalidResponseError for an unknown shape."""
+    data = json.loads(load_fixture("tasks/get_list_last_sync_deleted.json"))
+    data["rsp"]["tasks"]["list"][1]["deleted"] = [{"id": "650390"}]
+    mock_response.get(
+        generate_url(
+            api_key="test-api-key",
+            auth_token="test-token",
+            method="rtm.tasks.getList",
+            last_sync="2022-05-18T14:27:08+00:00",
+        ),
+        body=json.dumps(data),
+    )
+
+    with pytest.raises(InvalidResponseError):
+        await client.rtm.tasks.get_list(
+            last_sync=datetime.fromisoformat("2022-05-18T14:27:08+00:00"),
+        )
+
+
+def test_task_list_response_no_deleted() -> None:
+    """Test a task list without a deleted element."""
+    task_list = TaskListResponse.from_dict({"id": "48730705", "taskseries": []})
+
+    assert task_list.deleted == []
 
 
 @pytest.mark.parametrize(
