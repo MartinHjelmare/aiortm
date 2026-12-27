@@ -259,7 +259,7 @@ async def authorize_app(api_key: str, secret: str, credentials_file: Path) -> No
             return
 
         result = await auth.get_token(frob)
-        token = result["token"]
+        token = result.token
 
         save_credentials(credentials_file, api_key, secret, token)
         rich_print(f"Token: {token}")

@@ -47,12 +47,12 @@ def parse_response[ResponseT: DataClassJSONMixin](
     """Parse the response data into the response type.
 
     Raise InvalidResponseError if the data does not have the expected shape.
-    Raise from None: the mashumaro exception holds the invalid field value.
+    Do not chain the mashumaro exception: it holds the invalid field value.
     A task value can hold the API key, for example in the task source.
     """
+    # Raise after the except block, so that the exception has no context.
     try:
         return response_type.from_dict(data)
     except (LookupError, ValueError, TypeError, AttributeError):
-        raise InvalidResponseError(
-            f"Invalid response for {response_type.__name__}",
-        ) from None
+        pass
+    raise InvalidResponseError(f"Invalid response for {response_type.__name__}")

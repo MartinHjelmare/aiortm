@@ -24,6 +24,7 @@ from aiortm.cli import (
     save_credentials,
 )
 from aiortm.exceptions import APIAuthError, TransportError
+from aiortm.model.auth import AuthResponse, AuthUserResponse
 
 from .util import load_fixture
 
@@ -232,7 +233,11 @@ def test_authorize_writes_credentials_file(tmp_path: Path) -> None:
         return_value=("https://example.com/auth", "test-frob"),
     )
     mock_auth.get_token = AsyncMock(
-        return_value={"token": "new-token", "perms": "delete", "user": {}},
+        return_value=AuthResponse(
+            token="new-token",
+            perms="delete",
+            user=AuthUserResponse(id="1", username="user", fullname="User"),
+        ),
     )
 
     with (
@@ -546,7 +551,10 @@ async def test_check_auth_token(
 
     await check_auth_token("test-api-key", "test-shared-secret", "test-token")
 
-    assert "Token is valid" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "Token is valid" in output
+    assert "johnsmith" in output
+    assert "test-token" not in output
 
 
 async def test_run_method(

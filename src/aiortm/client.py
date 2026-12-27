@@ -27,6 +27,7 @@ from .exceptions import (
     TransportTimeoutError,
 )
 from .model import RTM
+from .model.auth import AuthResponse, AuthRootResponse
 from .model.response import BaseErrorResponse, parse_response
 
 AUTH_URL = "https://www.rememberthemilk.com/services/auth/"
@@ -88,21 +89,20 @@ class Auth:
         all_params = params | {"api_sig": self._sign_request(params)}
         return str(URL(AUTH_URL).with_query(all_params))
 
-    async def get_token(self, frob: str) -> dict[str, Any]:
+    async def get_token(self, frob: str) -> AuthResponse:
         """Fetch the authentication token with the frob."""
         data = await self.call_api("rtm.auth.getToken", api_key=self.api_key, frob=frob)
-        auth_data: dict[str, Any] = _get_response_value(data, "auth", dict)
-        self.auth_token = _get_response_value(auth_data, "token", str)
-        return auth_data
+        auth_response = parse_response(AuthRootResponse, data).auth
+        self.auth_token = auth_response.token
+        return auth_response
 
-    async def check_token(self) -> dict[str, Any]:
+    async def check_token(self) -> AuthResponse:
         """Check if auth token is valid.
 
         Will raise APIAuthError if the token is invalid.
         """
         data = await self.call_api_auth("rtm.auth.checkToken")
-        auth_data: dict[str, Any] = _get_response_value(data, "auth", dict)
-        return auth_data
+        return parse_response(AuthRootResponse, data).auth
 
     async def call_api_auth(self, api_method: str, **params: Any) -> dict[str, Any]:  # noqa: ANN401
         """Call an api method that requires authentication."""
