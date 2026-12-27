@@ -17,6 +17,7 @@ from aiortm.exceptions import (
     AioRTMError,
     APIAuthError,
     InvalidResponseError,
+    RateLimitError,
     TransportAuthError,
     TransportError,
     TransportResponseError,
@@ -120,7 +121,40 @@ async def test_call_api_transport_response_error(
     with pytest.raises(TransportResponseError) as err:
         await client.rtm.api.check_token()
 
+    assert not isinstance(err.value, RateLimitError)
     assert err.value.client_error.status == 500
+
+
+@pytest.mark.parametrize("status", [429, 503])
+@pytest.mark.parametrize(
+    ("headers", "retry_after"),
+    [({"Retry-After": "30"}, 30.0), ({}, None)],
+)
+async def test_call_api_rate_limit_error(
+    client: AioRTMClient,
+    mock_response: aiointercept,
+    generate_url: Callable[..., str],
+    status: int,
+    headers: dict[str, str],
+    retry_after: float | None,
+) -> None:
+    """Test that RateLimitError is raised for 429/503 HTTP responses."""
+    mock_response.get(
+        generate_url(
+            api_key="test-api-key",
+            auth_token="test-token",
+            method="rtm.auth.checkToken",
+        ),
+        status=status,
+        headers=headers,
+    )
+
+    with pytest.raises(RateLimitError) as err:
+        await client.rtm.api.check_token()
+
+    assert isinstance(err.value, TransportResponseError)
+    assert err.value.client_error.status == status
+    assert err.value.retry_after == retry_after
 
 
 @pytest.mark.parametrize("status", [401, 403])

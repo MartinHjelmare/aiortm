@@ -78,6 +78,12 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
+### Rate limit
+
+The Remember the Milk API [limits](https://www.rememberthemilk.com/services/api/ratelimit.rtm) each client (IP address and API key) to an average of 1 request per second, with bursts of up to 3 requests per second. aiortm does not limit or retry requests. It raises `RateLimitError` when the API rejects a request with the HTTP status 503 or 429. Catch this exception and wait before you send the request again. The `retry_after` attribute is the number of seconds to wait, or `None` if the API did not give a time. A 503 can also mean that the API is unavailable for another reason.
+
+### Command line
+
 The `aiortm` command line tool needs the `cli` extra: `pip install "aiortm[cli]"`. It has these commands:
 
 - `aiortm authorize --api-key YOUR_API_KEY --secret YOUR_SHARED_SECRET`: get an authentication token. The command opens the RTM authorization page in a web browser and asks you to confirm when you have authorized the app. Then it saves the API key, the shared secret and the token in `credentials.json` in the current directory (change the path with `--credentials-file`). Keep this file private and do not add it to version control.
