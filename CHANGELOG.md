@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.24.1 (2026-12-27)
+
+### Bug Fixes
+
+- Log the safe details of an invalid response at debug level
+  ([#245](https://github.com/MartinHjelmare/aiortm/pull/245),
+  [`b51c1e0`](https://github.com/MartinHjelmare/aiortm/commit/b51c1e0d89b99fe65da65b923c2f913f7418951b))
+
+
 ## v0.24.0 (2026-12-27)
 
 ### Bug Fixes
