@@ -71,6 +71,10 @@ lint.ignore = [
   "TC003",   # typing-only-stdlib-import
   "TRY003",  # raise-vanilla-args
 ]
+lint.per-file-ignores."script/**/*" = [
+  "INP001", # implicit-namespace-package
+  "T201",   # print
+]
 lint.per-file-ignores."tests/**/*" = [
   "PLR0917", # too-many-positional-arguments
   "PT004",   # pytest-missing-fixture-name-underscore
@@ -88,6 +92,7 @@ keep_full_version = true
 max_supported_python = "3.14"
 
 [tool.ty]
+environment.extra-paths = [ "script" ]
 terminal.error-on-warning = true
 
 [tool.pytest]
@@ -101,7 +106,7 @@ addopts = [
 asyncio_default_fixture_loop_scope = "function"
 asyncio_mode = "auto"
 minversion = "9.0"
-pythonpath = [ "src" ]
+pythonpath = [ "script", "src" ]
 
 [tool.coverage]
 run.branch = true
