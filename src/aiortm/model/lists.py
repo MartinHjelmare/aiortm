@@ -3,16 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from mashumaro import field_options
 from mashumaro.mixins.json import DataClassJSONMixin
 
+from ._api import ApiGroup
 from ._normalize import flags_to_bool, normalize_list
-from .response import BaseResponse, TransactionResponse, parse_response
-
-if TYPE_CHECKING:
-    from aiortm.client import Auth
+from .response import BaseResponse, TransactionResponse
 
 
 @dataclass
@@ -65,24 +63,21 @@ class ListActionResponse(BaseResponse):
 
 
 @dataclass
-class Lists:
+class Lists(ApiGroup):
     """Represent the lists model."""
-
-    api: Auth
 
     async def get_list(self) -> ListsResponse:
         """Get a list of lists."""
-        result = await self.api.call_api_auth("rtm.lists.getList")
-        return parse_response(ListsResponse, result)
+        return await self._call("rtm.lists.getList", ListsResponse)
 
     async def add(self, *, timeline: int, name: str) -> ListActionResponse:
         """Add a list."""
-        result = await self.api.call_api_auth(
+        return await self._call(
             "rtm.lists.add",
+            ListActionResponse,
             timeline=timeline,
             name=name,
         )
-        return parse_response(ListActionResponse, result)
 
     async def set_name(
         self,
@@ -92,19 +87,19 @@ class Lists:
         name: str,
     ) -> ListActionResponse:
         """Rename a list."""
-        result = await self.api.call_api_auth(
+        return await self._call(
             "rtm.lists.setName",
+            ListActionResponse,
             timeline=timeline,
             list_id=list_id,
             name=name,
         )
-        return parse_response(ListActionResponse, result)
 
     async def delete(self, *, timeline: int, list_id: int) -> ListActionResponse:
         """Delete a list."""
-        result = await self.api.call_api_auth(
+        return await self._call(
             "rtm.lists.delete",
+            ListActionResponse,
             timeline=timeline,
             list_id=list_id,
         )
-        return parse_response(ListActionResponse, result)

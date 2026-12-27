@@ -1,12 +1,9 @@
 """Provide a model for timelines."""
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
-from .response import BaseResponse, parse_response
-
-if TYPE_CHECKING:
-    from aiortm.client import Auth
+from ._api import ApiGroup
+from .response import BaseResponse
 
 
 @dataclass
@@ -17,12 +14,9 @@ class TimelineResponse(BaseResponse):
 
 
 @dataclass
-class Timelines:
+class Timelines(ApiGroup):
     """Represent the timelines model."""
-
-    api: "Auth"
 
     async def create(self) -> TimelineResponse:
         """Create a timeline."""
-        result = await self.api.call_api_auth("rtm.timelines.create")
-        return parse_response(TimelineResponse, result)
+        return await self._call("rtm.timelines.create", TimelineResponse)
