@@ -42,6 +42,21 @@ class TransportError(AioRTMError):
         self.client_error = client_error
 
 
+class TransportTimeoutError(TransportError, TimeoutError):
+    """Represent a timeout of the request.
+
+    It is also a TimeoutError.
+    The client_error attribute is the original TimeoutError.
+    """
+
+    client_error: TimeoutError
+
+    def __init__(self, client_error: TimeoutError, *args: Any) -> None:  # noqa: ANN401
+        """Set up the instance."""
+        super().__init__(client_error, *args)
+        self.client_error = client_error
+
+
 class ResponseError(AioRTMError):
     """Represent a bad response."""
 

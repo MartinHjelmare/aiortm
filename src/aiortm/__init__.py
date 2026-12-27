@@ -11,6 +11,7 @@ from .exceptions import (
     TransportAuthError,
     TransportError,
     TransportResponseError,
+    TransportTimeoutError,
 )
 
 __version__ = "0.21.0"
@@ -27,4 +28,5 @@ __all__ = [
     "TransportAuthError",
     "TransportError",
     "TransportResponseError",
+    "TransportTimeoutError",
 ]

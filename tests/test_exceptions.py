@@ -1,11 +1,20 @@
 """Test the exceptions module."""
 
-from aiohttp import ClientError, ClientResponseError, RequestInfo
+from aiohttp import (
+    ClientError,
+    ClientResponseError,
+    ConnectionTimeoutError,
+    RequestInfo,
+)
 from multidict import CIMultiDict, CIMultiDictProxy
 import pytest
 from yarl import URL
 
-from aiortm.exceptions import TransportError, TransportResponseError
+from aiortm.exceptions import (
+    TransportError,
+    TransportResponseError,
+    TransportTimeoutError,
+)
 
 BASE_URL = "https://api.rememberthemilk.com/services/rest/"
 SECRET_URL = (
@@ -47,6 +56,31 @@ def test_transport_error_text(client_error: ClientError, expected_text: str) -> 
     """Test that the transport error text has no query string."""
     error = TransportError(client_error)
 
+    assert str(error) == expected_text
+    for secret in SECRETS:
+        assert secret not in str(error)
+    assert error.client_error is client_error
+
+
+@pytest.mark.parametrize(
+    ("client_error", "expected_text"),
+    [
+        (TimeoutError(), "TimeoutError"),
+        (
+            ConnectionTimeoutError(f"Connection timeout to host {SECRET_URL}"),
+            f"Connection timeout to host {BASE_URL}",
+        ),
+    ],
+)
+def test_transport_timeout_error(
+    client_error: TimeoutError,
+    expected_text: str,
+) -> None:
+    """Test that the transport timeout error is a TimeoutError without secrets."""
+    error = TransportTimeoutError(client_error)
+
+    assert isinstance(error, TransportError)
+    assert isinstance(error, TimeoutError)
     assert str(error) == expected_text
     for secret in SECRETS:
         assert secret not in str(error)

@@ -24,6 +24,7 @@ from .exceptions import (
     TransportAuthError,
     TransportError,
     TransportResponseError,
+    TransportTimeoutError,
 )
 from .model import RTM
 from .model.response import BaseErrorResponse, parse_response
@@ -126,7 +127,10 @@ class Auth:
             if err.status in (HTTPStatus.FORBIDDEN, HTTPStatus.UNAUTHORIZED):
                 raise TransportAuthError(err) from None
             raise TransportResponseError(err) from None
-        except (ClientError, TimeoutError) as err:
+        # aiohttp timeout errors are both a ClientError and a TimeoutError.
+        except TimeoutError as err:
+            raise TransportTimeoutError(err) from None
+        except ClientError as err:
             raise TransportError(err) from None
         except UnicodeDecodeError:
             raise InvalidResponseError("The response can't be decoded") from None

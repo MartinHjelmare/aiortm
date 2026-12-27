@@ -20,6 +20,7 @@ from aiortm.exceptions import (
     TransportAuthError,
     TransportError,
     TransportResponseError,
+    TransportTimeoutError,
 )
 
 from .util import load_fixture
@@ -380,7 +381,7 @@ async def test_call_api_timeout(
     mock_response: aiointercept,
     generate_url: Callable[..., str],
 ) -> None:
-    """Test that the timeout reaches the session and raises TransportError."""
+    """Test that the timeout reaches the session and raises TransportTimeoutError."""
     client = AioRTMClient(
         Auth(
             client_session=session,
@@ -406,11 +407,12 @@ async def test_call_api_timeout(
     )
 
     try:
-        with pytest.raises(TransportError) as err:
+        with pytest.raises(TransportTimeoutError) as err:
             await client.rtm.api.check_token()
     finally:
         release.set()
 
+    assert isinstance(err.value, TimeoutError)
     assert isinstance(err.value.client_error, TimeoutError)
     assert str(err.value) == type(err.value.client_error).__name__
     assert "test-token" not in str(err.value)
