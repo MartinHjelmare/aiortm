@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+import logging
 import traceback
 from typing import Any
 
@@ -532,3 +533,46 @@ async def test_request_with_headers(
 
     assert response.status == 200
     assert received_headers["X-Test"] == "value"
+
+
+@pytest.mark.parametrize(
+    ("level", "logged"),
+    [
+        (logging.DEBUG, True),
+        (logging.INFO, False),
+    ],
+)
+async def test_call_api_response_log(
+    client: AioRTMClient,
+    mock_response: aiointercept,
+    generate_url: Callable[..., str],
+    caplog: pytest.LogCaptureFixture,
+    timelines_create: str,
+    level: int,
+    *,
+    logged: bool,
+) -> None:
+    """Test that the response is logged only at debug level, without the API key."""
+    caplog.set_level(level, logger="aiortm")
+    mock_response.get(
+        generate_url(
+            api_key="test-api-key",
+            auth_token="test-token",
+            method="rtm.test",
+        ),
+        body=timelines_create.replace(
+            '"stat"',
+            '"key": "test-api-key", "stat"',
+            1,
+        ),
+    )
+
+    await client.rtm.api.call_api_auth("rtm.test")
+
+    messages = [
+        record.getMessage() for record in caplog.records if record.name == "aiortm"
+    ]
+    assert bool(messages) is logged
+    assert all("test-api-key" not in message for message in messages)
+    if logged:
+        assert '"key": "API_KEY"' in messages[0]

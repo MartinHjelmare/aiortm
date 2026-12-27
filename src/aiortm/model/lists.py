@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from mashumaro import field_options
 from mashumaro.mixins.json import DataClassJSONMixin
 
+from ._normalize import flags_to_bool, normalize_list
 from .response import BaseResponse, TransactionResponse, parse_response
 
 if TYPE_CHECKING:
@@ -36,9 +37,8 @@ class ListResponse(DataClassJSONMixin):
     @classmethod
     def __pre_deserialize__(cls, d: dict[Any, Any]) -> dict[Any, Any]:
         """Convert RTM flag strings to booleans."""
-        for key in ("deleted", "locked", "archived", "smart"):
-            if key in d:
-                d[key] = d[key] == "1"
+        d = dict(d)
+        flags_to_bool(d, ("deleted", "locked", "archived", "smart"))
         return d
 
 
@@ -51,12 +51,8 @@ class ListsResponse(BaseResponse):
     @classmethod
     def __pre_deserialize__(cls, d: dict[Any, Any]) -> dict[Any, Any]:
         """Ensure that lists is a list of list items."""
-        lists_data = d["lists"]
-        if isinstance(lists_data, dict):
-            list_data = lists_data.get("list", [])
-            if isinstance(list_data, dict):
-                list_data = [list_data]
-            d["lists"] = list_data
+        d = dict(d)
+        normalize_list(d, "lists", "list")
         return d
 
 
