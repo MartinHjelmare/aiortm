@@ -429,7 +429,7 @@ def test_debug_option(
             APIAuthError(98, "Login failed / Invalid auth token"),
             "Error: Login failed / Invalid auth token",
         ),
-        (TransportError(aiohttp.ClientError("Boom")), "Error: Boom"),
+        (TransportError(aiohttp.ClientOSError("Boom")), "Error: Boom"),
     ],
 )
 def test_run_app_aiortm_error(

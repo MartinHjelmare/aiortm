@@ -2,10 +2,12 @@
 
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from http import HTTPStatus
 import re
 from typing import Any
 
-from aiohttp import ClientError, ClientResponseError
+from aiohttp import ClientError, ClientResponseError, ServerDisconnectedError
+from aiohttp.http_exceptions import HttpProcessingError
 
 # Match a query string in a URL.
 # yarl encodes a whitespace and a double quote in a query value,
@@ -23,15 +25,45 @@ class AioRTMError(Exception):
     """Represent an exception raised by aiortm."""
 
 
-def _safe_client_error_text(client_error: ClientError | TimeoutError) -> str:
-    """Return a text for the client error without the request query string.
+def _safe_error_text(error: ClientError | HttpProcessingError | TimeoutError) -> str:
+    """Return a text for the error without secrets.
 
+    The text has no request query string and no response data.
     The query string holds the API key, the auth token and the signature.
+    The response data can hold the auth token.
+    aiohttp puts response data in the text of many exceptions,
+    for example raw bytes of a malformed response, the reason phrase,
+    the headers of a partial response or a redirect location.
+    Thus only these texts are used:
+    - A response error: the HTTP status and its standard phrase,
+      or the class name for a status without a standard phrase.
+      A fixed text if aiohttp could not parse the response.
+    - An OSError or a TimeoutError: the text without the query string.
+      These texts have the host, the request URL or an OS error.
+    - A ServerDisconnectedError: a fixed text.
+    - Other errors: the class name.
     """
-    if isinstance(client_error, ClientResponseError):
-        return f"{client_error.status}, message={client_error.message!r}"
-    text = _QUERY_STRING_PATTERN.sub("", str(client_error))
-    return text or type(client_error).__name__
+    if isinstance(error, ClientResponseError):
+        if isinstance(error.__cause__, HttpProcessingError):
+            # aiohttp could not parse the response and set the status itself.
+            message = "Invalid HTTP response"
+        else:
+            message = _status_phrase(error.status) or type(error).__name__
+        return f"{error.status}, message={message!r}"
+    if isinstance(error, ServerDisconnectedError):
+        return "Server disconnected"
+    if isinstance(error, (OSError, TimeoutError)):
+        text = _QUERY_STRING_PATTERN.sub("", str(error))
+        return text or type(error).__name__
+    return type(error).__name__
+
+
+def _status_phrase(status: int) -> str:
+    """Return the standard phrase of the HTTP status, or an empty string."""
+    try:
+        return HTTPStatus(status).phrase
+    except ValueError:
+        return ""
 
 
 def _parse_retry_after(value: str | None) -> float | None:
@@ -67,19 +99,22 @@ class TransportError(AioRTMError):
     """Represent a transport error.
 
     The client_error argument is the original aiohttp exception,
+    an aiohttp parser exception from the read of the body,
     or the TimeoutError when the request timed out.
-    The exception text is made from it, without the request query string.
+    The exception text is made from it, without the request query string
+    and without response data.
     The original exception is not kept, because it can hold the request URL
-    with the API key, the auth token and the signature.
+    with the API key, the auth token and the signature,
+    or response data with the auth token.
     """
 
     def __init__(
         self,
-        client_error: ClientError | TimeoutError,
+        client_error: ClientError | HttpProcessingError | TimeoutError,
         *args: Any,  # noqa: ANN401
     ) -> None:
         """Set up the instance."""
-        super().__init__(_safe_client_error_text(client_error), *args)
+        super().__init__(_safe_error_text(client_error), *args)
 
     def __reduce__(self) -> tuple[Any, ...]:
         """Return the data for a copy or a pickle of the exception.
