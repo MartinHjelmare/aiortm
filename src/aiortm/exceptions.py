@@ -87,7 +87,7 @@ class TransportTimeoutError(TransportError, TimeoutError):
 
 
 class ResponseError(AioRTMError):
-    """Represent a bad response."""
+    """Represent an error in the response to a request."""
 
 
 class InvalidResponseError(ResponseError):
@@ -95,11 +95,15 @@ class InvalidResponseError(ResponseError):
 
 
 class AuthError(ResponseError):
-    """Represent a bad response."""
+    """Represent an authentication or authorization error."""
 
 
 class APIResponseError(ResponseError):
-    """Represent a bad response."""
+    """Represent an error response from the API.
+
+    The code and msg attributes are the error code and the error message
+    of the API.
+    """
 
     def __init__(self, code: int, msg: str, *args: Any) -> None:  # noqa: ANN401
         """Set up the instance."""
@@ -109,7 +113,10 @@ class APIResponseError(ResponseError):
 
 
 class TransportResponseError(TransportError, ResponseError):
-    """Represent a bad response."""
+    """Represent a response with an HTTP error status.
+
+    The client_error attribute is the original aiohttp ClientResponseError.
+    """
 
     client_error: ClientResponseError
 

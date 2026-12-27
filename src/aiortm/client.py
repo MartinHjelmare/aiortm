@@ -35,6 +35,18 @@ AUTH_URL = "https://www.rememberthemilk.com/services/auth/"
 REST_URL = "https://api.rememberthemilk.com/services/rest/"
 _LOGGER = logging.getLogger(__package__)
 
+# The RTM API error codes for a failed authentication.
+_ERROR_CODE_LOGIN_FAILED = 98
+_ERROR_CODE_NOT_LOGGED_IN = 99
+_ERROR_CODE_INVALID_API_KEY = 100
+_AUTH_ERROR_CODES = frozenset(
+    {
+        _ERROR_CODE_LOGIN_FAILED,
+        _ERROR_CODE_NOT_LOGGED_IN,
+        _ERROR_CODE_INVALID_API_KEY,
+    },
+)
+
 
 class Auth:
     """Represent the authentication manager."""
@@ -71,7 +83,7 @@ class Auth:
 
     async def authenticate_desktop(self) -> tuple[str, str]:
         """Authenticate as a desktop application."""
-        data = await self.call_api("rtm.auth.getFrob", api_key=self.api_key)
+        data = await self.call_api("rtm.auth.getFrob")
         frob = _get_response_value(data, "frob", str)
         url = self.generate_authorize_url(
             api_key=self.api_key,
@@ -92,7 +104,7 @@ class Auth:
 
     async def get_token(self, frob: str) -> AuthResponse:
         """Fetch the authentication token with the frob."""
-        data = await self.call_api("rtm.auth.getToken", api_key=self.api_key, frob=frob)
+        data = await self.call_api("rtm.auth.getToken", frob=frob)
         auth_response = parse_response(AuthRootResponse, data).auth
         self.auth_token = auth_response.token
         return auth_response
@@ -109,14 +121,20 @@ class Auth:
         """Call an api method that requires authentication."""
         if self.auth_token is None:
             raise RuntimeError("Missing authentication token.")
-        all_params = {"api_key": self.api_key, "auth_token": self.auth_token} | params
+        all_params = {"auth_token": self.auth_token} | params
         return await self.call_api(api_method, **all_params)
 
     async def call_api(self, api_method: str, **params: Any) -> dict[str, Any]:  # noqa: ANN401
-        """Call an api method."""
+        """Call an api method.
+
+        The API key is added to the parameters, unless api_key is passed.
+        A parameter with the value None is not sent.
+        """
+        all_params = {"method": api_method, "api_key": self.api_key} | params
         # Remove empty values.
-        params = {key: value for key, value in params.items() if value is not None}
-        all_params = {"method": api_method} | params | {"format": "json"}
+        all_params = {
+            key: value for key, value in all_params.items() if value is not None
+        } | {"format": "json"}
         all_params |= {"api_sig": self._sign_request(all_params)}
         try:
             response = await self.request(REST_URL, params=all_params)
@@ -145,7 +163,7 @@ class Auth:
         if data["stat"] == "fail":
             error_response = parse_response(BaseErrorResponse, data)
             code = error_response.err.code
-            if 98 <= code <= 100:
+            if code in _AUTH_ERROR_CODES:
                 raise APIAuthError(code, error_response.err.msg)
             raise APIResponseError(code, error_response.err.msg)
         return data
@@ -157,7 +175,7 @@ class Auth:
             f"{key}{val}" for key, val in sorted_params.items() if val is not None
         )
         data = f"{self._shared_secret}{param_string}".encode()
-        return hashlib.md5(data).hexdigest()  # noqa: S324
+        return hashlib.md5(data, usedforsecurity=False).hexdigest()
 
 
 def _create_transport_response_error(
