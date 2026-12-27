@@ -23,6 +23,7 @@ from aiortm.exceptions import (
     TransportResponseError,
     TransportTimeoutError,
 )
+from aiortm.model.auth import AuthResponse, AuthUserResponse
 
 from .util import load_fixture
 
@@ -96,11 +97,16 @@ async def test_get_token(
 
     result = await client.rtm.api.get_token("test-frob")
 
-    assert result["token"] == "test-token"
-    assert result["perms"] == "delete"
-    assert result["user"]["id"] == "1234567"
-    assert result["user"]["username"] == "johnsmith"
-    assert result["user"]["fullname"] == "John Smith"
+    assert result == AuthResponse(
+        token="test-token",
+        perms="delete",
+        user=AuthUserResponse(
+            id="1234567",
+            username="johnsmith",
+            fullname="John Smith",
+        ),
+    )
+    assert "test-token" not in repr(result)
 
 
 async def test_call_api_transport_response_error(
@@ -275,11 +281,16 @@ async def test_check_token(
 
     result = await client.rtm.api.check_token()
 
-    assert result["token"] == "test-token"
-    assert result["perms"] == "delete"
-    assert result["user"]["id"] == "1234567"
-    assert result["user"]["username"] == "johnsmith"
-    assert result["user"]["fullname"] == "John Smith"
+    assert result == AuthResponse(
+        token="test-token",
+        perms="delete",
+        user=AuthUserResponse(
+            id="1234567",
+            username="johnsmith",
+            fullname="John Smith",
+        ),
+    )
+    assert "test-token" not in repr(result)
 
 
 @pytest.mark.parametrize(
@@ -365,19 +376,46 @@ async def test_call_api_response_not_decoded(
             "rtm.auth.getToken",
             {"frob": "test-frob"},
             '{"rsp": {"stat": "ok", "auth": "test-token"}}',
-            "The response has no valid auth value",
+            "Invalid response for AuthRootResponse",
         ),
         (
             "rtm.auth.getToken",
             {"frob": "test-frob"},
-            '{"rsp": {"stat": "ok", "auth": {"token": 1234}}}',
-            "The response has no valid token value",
+            '{"rsp": {"stat": "ok", "auth": {"token": "test-token", "perms": "d"}}}',
+            "Invalid response for AuthRootResponse",
+        ),
+        (
+            "rtm.auth.getToken",
+            {"frob": "test-frob"},
+            (
+                '{"rsp": {"stat": "ok", "auth": {"token": null, "perms": "delete", '
+                '"user": {"id": "1", "username": "u", "fullname": "U"}}}}'
+            ),
+            "Invalid response for AuthRootResponse",
+        ),
+        (
+            "rtm.auth.getToken",
+            {"frob": "test-frob"},
+            (
+                '{"rsp": {"stat": "ok", "auth": {"token": 1234, "perms": "delete", '
+                '"user": {"id": "1", "username": "u", "fullname": "U"}}}}'
+            ),
+            "Invalid response for AuthRootResponse",
+        ),
+        (
+            "rtm.auth.getToken",
+            {"frob": "test-frob"},
+            (
+                '{"rsp": {"stat": "ok", "auth": {"token": "", "perms": "delete", '
+                '"user": {"id": "1", "username": "u", "fullname": "U"}}}}'
+            ),
+            "Invalid response for AuthRootResponse",
         ),
         (
             "rtm.auth.checkToken",
             {"auth_token": "test-token"},
             '{"rsp": {"stat": "ok"}}',
-            "The response has no valid auth value",
+            "Invalid response for AuthRootResponse",
         ),
     ],
 )
