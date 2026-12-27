@@ -2,6 +2,21 @@
 
 <!-- version list -->
 
+## v0.22.0 (2026-12-27)
+
+### Bug Fixes
+
+- Remove the full query string from the transport error text
+  ([#241](https://github.com/MartinHjelmare/aiortm/pull/241),
+  [`565e583`](https://github.com/MartinHjelmare/aiortm/commit/565e58335f45eeca985231d5f2738fa18d5065db))
+
+### Features
+
+- Raise RateLimitError when the API rejects a request for the rate limit
+  ([#240](https://github.com/MartinHjelmare/aiortm/pull/240),
+  [`d8e6ff5`](https://github.com/MartinHjelmare/aiortm/commit/d8e6ff5f00bb81a39fdfd568588b043860290730))
+
+
 ## v0.21.1 (2026-12-27)
 
 ### Bug Fixes
