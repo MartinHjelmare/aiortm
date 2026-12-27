@@ -2,6 +2,20 @@
 
 <!-- version list -->
 
+## v0.25.0 (2026-12-27)
+
+### Bug Fixes
+
+- Remove the original aiohttp exception from the transport errors
+  ([#249](https://github.com/MartinHjelmare/aiortm/pull/249),
+  [`4a8c199`](https://github.com/MartinHjelmare/aiortm/commit/4a8c1999336144c8e8b23c4ee7cfca2135031609))
+
+### Breaking Changes
+
+- TransportError and its subclasses no longer have the client_error attribute. Use
+  TransportResponseError.status for the HTTP status of the response.
+
+
 ## v0.24.1 (2026-12-27)
 
 ### Bug Fixes
