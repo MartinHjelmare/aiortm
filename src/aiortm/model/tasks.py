@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal
 
 from mashumaro import field_options
+from mashumaro.config import BaseConfig
 from mashumaro.mixins.json import DataClassJSONMixin
 
 from ._normalize import (
@@ -32,7 +33,21 @@ class BaseModel(DataClassJSONMixin):
     Only the fields that can be None get None for an empty text.
     A pre-deserialize hook changes only the fields of its own model
     and returns a copy: the data of the caller stays as it is.
+    Each datetime field is parsed with ciso8601.
     """
+
+    class Config(BaseConfig):
+        """Configure the deserialization of the model.
+
+        A subclass with its own Config must subclass this Config,
+        or its datetime fields are not parsed with ciso8601.
+        """
+
+        # BaseConfig declares this attribute without ClassVar,
+        # thus a ClassVar annotation here fails the type check.
+        serialization_strategy = {  # noqa: RUF012
+            datetime: {"deserialize": "ciso8601"},
+        }
 
     @classmethod
     def __pre_deserialize__(cls, d: dict[Any, Any]) -> dict[Any, Any]:
@@ -47,8 +62,8 @@ class NoteResponse(BaseModel):
     """Represent a response for a note."""
 
     id: int
-    created: datetime = field(metadata={"deserialize": "ciso8601"})
-    modified: datetime = field(metadata={"deserialize": "ciso8601"})
+    created: datetime
+    modified: datetime
     title: str | None = None
     body: str | None = field(metadata=field_options(alias="$t"), default=None)
 
@@ -59,18 +74,12 @@ class TaskResponse(BaseModel):
 
     id: int
     has_due_time: bool
-    added: datetime = field(metadata={"deserialize": "ciso8601"})
+    added: datetime
     priority: Literal["N", "1", "2", "3"]
     postponed: int
-    due: datetime | None = field(metadata={"deserialize": "ciso8601"}, default=None)
-    completed: datetime | None = field(
-        metadata={"deserialize": "ciso8601"},
-        default=None,
-    )
-    deleted: datetime | None = field(
-        metadata={"deserialize": "ciso8601"},
-        default=None,
-    )
+    due: datetime | None = None
+    completed: datetime | None = None
+    deleted: datetime | None = None
     estimate: str | None = None
 
     @classmethod
@@ -86,8 +95,8 @@ class TaskSeriesResponse(BaseModel):
     """Represent a response for a task series."""
 
     id: int
-    created: datetime = field(metadata={"deserialize": "ciso8601"})
-    modified: datetime = field(metadata={"deserialize": "ciso8601"})
+    created: datetime
+    modified: datetime
     name: str
     source: str
     tags: list[str]
@@ -119,7 +128,7 @@ class DeletedTaskResponse(BaseModel):
     """Represent a response for a deleted task."""
 
     id: int
-    deleted: datetime = field(metadata={"deserialize": "ciso8601"})
+    deleted: datetime
 
 
 @dataclass
@@ -136,10 +145,7 @@ class TaskListResponse(BaseModel):
 
     id: int
     taskseries: list[TaskSeriesResponse]
-    current: datetime | None = field(
-        metadata={"deserialize": "ciso8601"},
-        default=None,
-    )
+    current: datetime | None = None
     deleted: list[DeletedTaskSeriesResponse] = field(default_factory=list)
 
     @classmethod
