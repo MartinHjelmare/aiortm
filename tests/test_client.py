@@ -9,7 +9,17 @@ import traceback
 from typing import Any
 from unittest.mock import patch
 
-from aiohttp import ClientError, ClientSession, ClientTimeout, ServerTimeoutError
+import aiohttp
+from aiohttp import (
+    ClientError,
+    ClientOSError,
+    ClientSession,
+    ClientTimeout,
+    ServerTimeoutError,
+)
+import aiohttp.client_proto
+from aiohttp.http_exceptions import TransferEncodingError
+import aiohttp.http_parser
 from aiointercept import CallbackResult, aiointercept
 import pytest
 from yarl import URL
@@ -373,10 +383,17 @@ async def test_call_api_error_has_no_original_exception(
     ("error_type", "error_text", "expected_exception", "expected_text"),
     [
         (
-            ClientError,
+            ClientOSError,
             "Error for url='{url}'",
             TransportError,
             f"Error for url='{REST_URL}'",
+        ),
+        (ClientError, "Error for url='{url}'", TransportError, "ClientError"),
+        (
+            TransferEncodingError,
+            "{url} test-token",
+            TransportError,
+            "TransferEncodingError",
         ),
         (
             ServerTimeoutError,
@@ -725,3 +742,104 @@ async def test_call_api_response_log(
     assert all("test-api-key" not in message for message in messages)
     if logged:
         assert '"key": "API_KEY"' in messages[0]
+
+
+async def test_call_api_malformed_response_has_no_response_data(
+    session: ClientSession,
+) -> None:
+    """Test that the error text of a malformed response has no response data.
+
+    aiohttp quotes the raw bytes of a malformed response in its exception.
+    Here the server sends the auth response body in place of a chunk size.
+    """
+    body = b'{"rsp":{"stat":"ok","auth":{"token":"secret-token"}}}'
+
+    async def handle_request(
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+    ) -> None:
+        """Send a response with a body that is not a valid chunk."""
+        await reader.readuntil(b"\r\n\r\n")
+        writer.write(
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" + body + b"\r\n",
+        )
+        await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(handle_request, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    auth = Auth(
+        client_session=session,
+        api_key="test-api-key",
+        shared_secret="test-shared-secret",
+        auth_token="test-token",
+        timeout=ClientTimeout(total=5),
+    )
+
+    async with server:
+        with (
+            patch("aiortm.client.REST_URL", f"http://127.0.0.1:{port}/"),
+            pytest.raises(TransportResponseError) as err,
+        ):
+            await auth.check_token()
+
+    assert str(err.value) == "400, message='Invalid HTTP response'"
+    assert err.value.status == 400
+    traceback_text = "".join(traceback.format_exception(err.value))
+    assert "secret-token" not in traceback_text
+    assert_no_kept_exception(err.value, (*SECRETS, "secret-token"))
+
+
+async def test_call_api_malformed_body_has_no_response_data(
+    session: ClientSession,
+) -> None:
+    """Test that the error of a malformed body after the headers has no data.
+
+    The Python parser of aiohttp raises a parser exception from the read
+    of the body. The C parser waits for more data until the timeout,
+    thus the test uses the Python parser.
+    """
+    body = b'{"rsp":{"stat":"ok","auth":{"token":"secret-token"}}}'
+
+    async def handle_request(
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+    ) -> None:
+        """Send the headers, then a body that is not a valid chunk."""
+        await reader.readuntil(b"\r\n\r\n")
+        writer.write(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+        await writer.drain()
+        # Wait, so that the client reads the headers before the body.
+        await asyncio.sleep(0.05)
+        writer.write(body + b"\r\n")
+        await writer.drain()
+        await reader.read()
+        writer.close()
+
+    server = await asyncio.start_server(handle_request, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    auth = Auth(
+        client_session=session,
+        api_key="test-api-key",
+        shared_secret="test-shared-secret",
+        auth_token="test-token",
+        timeout=ClientTimeout(total=5),
+    )
+
+    async with server:
+        with (
+            patch.object(
+                aiohttp.client_proto,
+                "HttpResponseParser",
+                aiohttp.http_parser.HttpResponseParserPy,
+            ),
+            patch("aiortm.client.REST_URL", f"http://127.0.0.1:{port}/"),
+            pytest.raises(TransportError) as err,
+        ):
+            await auth.check_token()
+
+    assert type(err.value) is TransportError
+    assert str(err.value) == "TransferEncodingError"
+    traceback_text = "".join(traceback.format_exception(err.value))
+    assert "secret-token" not in traceback_text
+    assert_no_kept_exception(err.value, (*SECRETS, "secret-token"))

@@ -15,6 +15,7 @@ from aiohttp import (
     ClientSession,
     ClientTimeout,
 )
+from aiohttp.http_exceptions import HttpProcessingError
 from yarl import URL
 
 from .exceptions import (
@@ -143,9 +144,12 @@ class Auth:
         # is not the context of the raised exception.
         # The raised exception keeps no reference to it in its attributes,
         # its args, its cause or its context.
-        # The frames of its traceback still have the request parameters.
+        # The frames of its traceback still have the request parameters,
+        # and after a malformed body also the response with that body.
         # The aiohttp exception has the request URL, with the API key,
         # the auth token and the signature in the query string.
+        # It can also have raw bytes of a malformed response,
+        # for example the response body with the auth token.
         # The UnicodeDecodeError has the response body, with the auth token
         # in an auth response.
         try:
@@ -158,6 +162,11 @@ class Auth:
         except TimeoutError as err:
             error = TransportTimeoutError(err)
         except ClientError as err:
+            error = TransportError(err)
+        # The read of the body can raise a parser exception of aiohttp,
+        # which is not a ClientError. Seen with the Python parser of aiohttp.
+        # The C parser gives a timeout for the same response.
+        except HttpProcessingError as err:
             error = TransportError(err)
         except UnicodeDecodeError:
             error = InvalidResponseError("The response can't be decoded")
