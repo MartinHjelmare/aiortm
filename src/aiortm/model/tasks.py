@@ -9,6 +9,16 @@ from typing import TYPE_CHECKING, Any, Literal
 from mashumaro import field_options
 from mashumaro.mixins.json import DataClassJSONMixin
 
+from ._normalize import (
+    deleted_dict_list,
+    deleted_required,
+    empty_to_none,
+    ensure_list,
+    flags_to_bool,
+    normalize_list,
+    nullable_keys,
+    unwrap_list,
+)
 from .response import BaseResponse, TransactionResponse, parse_response
 
 if TYPE_CHECKING:
@@ -17,20 +27,18 @@ if TYPE_CHECKING:
 
 @dataclass
 class BaseModel(DataClassJSONMixin):
-    """Represent a base model that turns empty string to None."""
+    """Represent a base model that turns an empty text to None.
+
+    Only the fields that can be None get None for an empty text.
+    A pre-deserialize hook changes only the fields of its own model
+    and returns a copy: the data of the caller stays as it is.
+    """
 
     @classmethod
     def __pre_deserialize__(cls, d: dict[Any, Any]) -> dict[Any, Any]:
-        """Turn empty string to None."""
-        for k, v in d.items():
-            if v == "":
-                d[k] = None
-            elif isinstance(v, list):
-                d[k] = [
-                    cls.__pre_deserialize__(i) if isinstance(i, dict) else i for i in v
-                ]
-            elif isinstance(v, dict):
-                d[k] = cls.__pre_deserialize__(v)
+        """Turn empty string to None for the fields that can be None."""
+        d = dict(d)
+        empty_to_none(d, nullable_keys(cls))
         return d
 
 
@@ -68,9 +76,9 @@ class TaskResponse(BaseModel):
     @classmethod
     def __pre_deserialize__(cls, d: dict[Any, Any]) -> dict[Any, Any]:
         """Convert the RTM has_due_time flag string to a boolean."""
-        if isinstance(has_due_time := d.get("has_due_time"), str):
-            d["has_due_time"] = has_due_time == "1"
-        return super().__pre_deserialize__(d)
+        d = super().__pre_deserialize__(d)
+        flags_to_bool(d, ("has_due_time",))
+        return d
 
 
 @dataclass
@@ -91,22 +99,19 @@ class TaskSeriesResponse(BaseModel):
 
     @classmethod
     def __pre_deserialize__(cls, d: dict[Any, Any]) -> dict[Any, Any]:
-        """Normalise notes/tags/participants from RTM's dict form to a list."""
-        notes = d.get("notes")
-        if isinstance(notes, dict):
-            d["notes"] = notes.get("note", [])
-            if isinstance(d["notes"], dict):
-                # Single note returned as a dict rather than a one-item list.
-                d["notes"] = [d["notes"]]
-        tags = d.get("tags")
-        if isinstance(tags, dict):
-            d["tags"] = tags.get("tag", [])
-        participants = d.get("participants")
-        if isinstance(participants, dict):
+        """Normalise notes, tags, participants and task to lists."""
+        d = super().__pre_deserialize__(d)
+        normalize_list(d, "notes", "note")
+        normalize_list(d, "tags", "tag")
+        normalize_list(d, "task")
+        if isinstance(participants := d.get("participants"), dict):
             d["participants"] = [
-                c.get("username", "") for c in participants.get("contact", [])
+                contact.get("username", "")
+                for contact in unwrap_list(participants, "contact")
             ]
-        return super().__pre_deserialize__(d)
+        else:
+            normalize_list(d, "participants")
+        return d
 
 
 @dataclass
@@ -125,35 +130,6 @@ class DeletedTaskSeriesResponse(BaseModel):
     task: list[DeletedTaskResponse]
 
 
-def _dict_list(value: object, key: str) -> list[dict[str, Any]]:
-    """Return the dicts in a part of the deleted element as a list.
-
-    RTM can send one item as a dict in place of a list with one item.
-    An empty value gives an empty list. Raise ValueError for another value,
-    also for an item in a list that is not a dict with keys, because the JSON
-    form of the deleted element is not documented.
-    Do not put the value in the error text.
-    """
-    if value in ("", None, [], {}):
-        return []
-    if isinstance(value, dict):
-        return [value]
-    if isinstance(value, list) and all(
-        isinstance(item, dict) and item for item in value
-    ):
-        return value
-    msg = f"Unexpected value for {key} in the deleted element"
-    raise ValueError(msg)
-
-
-def _required(item: dict[str, Any], key: str) -> object:
-    """Return the value of a key that a part of the deleted element must have."""
-    if key not in item:
-        msg = f"Missing {key} in the deleted element"
-        raise ValueError(msg)
-    return item[key]
-
-
 @dataclass
 class TaskListResponse(BaseModel):
     """Represent a response for a task list."""
@@ -168,34 +144,30 @@ class TaskListResponse(BaseModel):
 
     @classmethod
     def __pre_deserialize__(cls, d: dict[Any, Any]) -> dict[Any, Any]:
-        """Flatten the deleted element of a last_sync response.
+        """Normalise taskseries and flatten the deleted element.
 
+        A list without task series gets an empty list.
         RTM sends the tasks that were deleted since last_sync in a deleted
         element of the list: deleted > taskseries > task.
-        A task also has a deleted attribute with a time text: leave that as it is.
         An empty value gives an empty list. Another shape raises ValueError,
         thus get_list raises InvalidResponseError and no deletion is missed.
         """
-        if "deleted" not in d or "taskseries" not in d:
-            # The hook of BaseModel calls this hook for the nested dicts too.
-            # Only a list dict has both deleted and taskseries. RTM sends
-            # taskseries, or RootTaskResponse adds it when it is missing.
-            return super().__pre_deserialize__(d)
+        d = super().__pre_deserialize__(d)
+        d["taskseries"] = ensure_list(d.get("taskseries"))
+        if "deleted" not in d:
+            return d
         deleted_series: list[dict[str, Any]] = []
-        for deleted_item in _dict_list(d["deleted"], "deleted"):
-            for series in _dict_list(
-                _required(deleted_item, "taskseries"),
+        for deleted_item in deleted_dict_list(d["deleted"], "deleted"):
+            for series in deleted_dict_list(
+                deleted_required(deleted_item, "taskseries"),
                 "taskseries",
             ):
-                tasks = _dict_list(_required(series, "task"), "task")
+                tasks = deleted_dict_list(deleted_required(series, "task"), "task")
                 # A series without deleted tasks is not a deletion: skip it.
                 if tasks:
-                    deleted_series.append(
-                        {**series, "task": [{**task} for task in tasks]},
-                    )
-        # Copy the deleted series and tasks: the deleted element of the caller
-        # stays as it is, thus a second parse gives the same result.
-        return super().__pre_deserialize__({**d, "deleted": deleted_series})
+                    deleted_series.append({**series, "task": tasks})
+        d["deleted"] = deleted_series
+        return d
 
 
 @dataclass
@@ -210,14 +182,12 @@ class RootTaskResponse(BaseModel):
 
     @classmethod
     def __pre_deserialize__(cls, d: dict[Any, Any]) -> dict[Any, Any]:
-        """Ensure that taskseries exist.
+        """Normalise list to a list of task lists.
 
         A last_sync response can have no list when nothing changed.
         """
-        task_list = d.get("list", [])
-        for item in task_list:
-            if "taskseries" not in item:
-                item["taskseries"] = []
+        d = super().__pre_deserialize__(d)
+        normalize_list(d, "list")
         return d
 
 

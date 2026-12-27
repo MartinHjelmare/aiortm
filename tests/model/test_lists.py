@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import copy
 
 from aiointercept import aiointercept
 import pytest
 
 from aiortm.client import AioRTMClient
 from aiortm.exceptions import InvalidResponseError
+from aiortm.model.lists import ListsResponse
 from tests.util import load_fixture
 
 
@@ -225,3 +227,30 @@ async def test_lists_delete(
     assert result.list.smart is False
     assert result.list.list_filter is None
     assert result.list.sort_order == 0
+
+
+def test_lists_response_one_list_as_dict() -> None:
+    """Test that one list can be a dict and that the data stays as it is."""
+    data = {
+        "stat": "ok",
+        "lists": {
+            "list": {
+                "id": "1",
+                "name": "Inbox",
+                "deleted": "0",
+                "locked": "1",
+                "archived": "0",
+                "position": "-1",
+                "smart": "0",
+            },
+        },
+    }
+    expected_data = copy.deepcopy(data)
+
+    response = ListsResponse.from_dict(data)
+
+    assert len(response.lists) == 1
+    assert response.lists[0].locked is True
+    assert response.lists[0].deleted is False
+    assert data == expected_data
+    assert ListsResponse.from_dict(data) == response

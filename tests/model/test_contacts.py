@@ -10,6 +10,7 @@ import pytest
 
 from aiortm.client import AioRTMClient
 from aiortm.exceptions import APIResponseError
+from aiortm.model.contacts import ContactResponse, ContactsResponse
 from tests.util import load_fixture
 
 
@@ -287,3 +288,27 @@ async def test_contacts_invalid_timeline(
 
     assert str(err.value) == "Timeline invalid or not provided"
     assert err.value.code == 300
+
+
+@pytest.mark.parametrize(
+    "contacts",
+    [
+        {"contact": {"id": "1", "fullname": "John Smith", "username": "john"}},
+        {"contact": [{"id": "1", "fullname": "John Smith", "username": "john"}]},
+        [{"id": "1", "fullname": "John Smith", "username": "john"}],
+    ],
+)
+def test_contacts_response_shapes(contacts: object) -> None:
+    """Test that one contact can be a dict."""
+    response = ContactsResponse.from_dict({"stat": "ok", "contacts": contacts})
+
+    assert response.contacts == [
+        ContactResponse(id=1, fullname="John Smith", username="john"),
+    ]
+
+
+@pytest.mark.parametrize("contacts", [{}, {"other": "1"}])
+def test_contacts_response_no_contact_key(contacts: object) -> None:
+    """Test that a contacts dict without the contact key is an error."""
+    with pytest.raises(KeyError):
+        ContactsResponse.from_dict({"stat": "ok", "contacts": contacts})

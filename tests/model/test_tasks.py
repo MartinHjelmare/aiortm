@@ -3,21 +3,28 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import copy
 from datetime import datetime
 import json
 import traceback
 from typing import Any
 
 from aiointercept import aiointercept
+from mashumaro.exceptions import MissingField
 import pytest
 
 from aiortm.client import AioRTMClient
 from aiortm.exceptions import InvalidResponseError
+from aiortm.model.response import parse_response
 from aiortm.model.tasks import (
     DeletedTaskResponse,
     DeletedTaskSeriesResponse,
+    RootTaskResponse,
     TaskListResponse,
+    TaskModifiedResponse,
     TaskResponse,
+    TaskSeriesResponse,
+    TasksResponse,
 )
 from tests.util import load_fixture
 
@@ -903,3 +910,140 @@ async def test_tasks_set_name_invalid_response_has_no_api_key(
     assert str(err.value) == "Invalid response for TaskModifiedResponse"
     traceback_text = "".join(traceback.format_exception(err.value))
     assert "test-api-key" not in traceback_text
+
+
+_TASK = {
+    "id": "924832826",
+    "due": "",
+    "has_due_time": "0",
+    "added": "2023-01-02T01:55:25Z",
+    "completed": "",
+    "deleted": "",
+    "priority": "N",
+    "postponed": "0",
+    "estimate": "",
+}
+_NOTE = {
+    "id": "169624999",
+    "created": "2015-05-07T10:19:54Z",
+    "modified": "2015-05-07T10:19:54Z",
+    "title": "",
+    "$t": "",
+}
+_TASK_SERIES = {
+    "id": "493137362",
+    "created": "2023-01-02T01:55:25Z",
+    "modified": "2023-01-02T01:55:25Z",
+    "name": "Test task",
+    "source": "js",
+    "url": "",
+    "location_id": "",
+    "tags": [],
+    "participants": [],
+    "notes": [],
+    "task": [_TASK],
+}
+
+
+@pytest.mark.parametrize(
+    ("changes", "attribute", "expected"),
+    [
+        ({"tags": {"tag": "home"}}, "tags", ["home"]),
+        ({"tags": {"tag": ["home", "work"]}}, "tags", ["home", "work"]),
+        ({"tags": ""}, "tags", []),
+        (
+            {"participants": {"contact": {"id": "1", "username": "john"}}},
+            "participants",
+            ["john"],
+        ),
+        ({"participants": ""}, "participants", []),
+        ({"participants": ["john"]}, "participants", ["john"]),
+        ({"notes": {"note": _NOTE}}, "notes", 1),
+        ({"notes": ""}, "notes", []),
+        ({"task": _TASK}, "task", 1),
+        ({"name": ""}, "name", ""),
+        ({"source": ""}, "source", ""),
+    ],
+)
+def test_task_series_response_shapes(
+    changes: dict[str, Any],
+    attribute: str,
+    expected: object,
+) -> None:
+    """Test the forms of the fields of a task series."""
+    task_series = TaskSeriesResponse.from_dict(_TASK_SERIES | changes)
+
+    value = getattr(task_series, attribute)
+    if isinstance(expected, int):
+        assert len(value) == expected
+    else:
+        assert value == expected
+
+
+def test_note_response_empty_text() -> None:
+    """Test that an empty title and body of a note become None."""
+    note = TaskSeriesResponse.from_dict(_TASK_SERIES | {"notes": [_NOTE]}).notes[0]
+
+    assert note.title is None
+    assert note.body is None
+
+
+@pytest.mark.parametrize(
+    "tasks",
+    [
+        {"rev": "abc", "list": {"id": "1", "taskseries": _TASK_SERIES}},
+        {"rev": "abc", "list": [{"id": "1", "taskseries": [_TASK_SERIES]}]},
+    ],
+)
+def test_root_task_response_one_item_as_dict(tasks: dict[str, Any]) -> None:
+    """Test that one task list and one task series can be a dict."""
+    root = RootTaskResponse.from_dict(tasks)
+
+    assert len(root.task_list) == 1
+    assert root.task_list[0].taskseries[0].id == 493137362
+    assert root.task_list[0].taskseries[0].task[0].id == 924832826
+
+
+def test_task_list_response_no_taskseries() -> None:
+    """Test that a task list without task series gets an empty list."""
+    assert TaskListResponse.from_dict({"id": "1"}).taskseries == []
+
+
+@pytest.mark.parametrize(
+    "fixture",
+    [
+        "tasks/get_list.json",
+        "tasks/get_list_with_notes.json",
+        "tasks/get_list_with_tags_and_participants.json",
+        "tasks/get_list_last_sync_deleted.json",
+        "tasks/add.json",
+    ],
+)
+def test_parse_keeps_data_of_caller(fixture: str) -> None:
+    """Test that a parse does not change the data and a second parse is equal."""
+    data = json.loads(load_fixture(fixture))["rsp"]
+    expected_data = copy.deepcopy(data)
+    response_type = TasksResponse if "tasks" in data else TaskModifiedResponse
+
+    first = response_type.from_dict(data)
+
+    assert data == expected_data
+    assert response_type.from_dict(data) == first
+
+
+@pytest.mark.parametrize("key", ["tags", "participants", "notes", "task"])
+def test_task_series_response_missing_list(key: str) -> None:
+    """Test that a missing list of a task series stays an error."""
+    data = {k: v for k, v in _TASK_SERIES.items() if k != key}
+
+    with pytest.raises(MissingField):
+        TaskSeriesResponse.from_dict(data)
+
+
+def test_task_series_response_participant_not_dict() -> None:
+    """Test that a participant in the contact form that is not a dict is an error."""
+    with pytest.raises(InvalidResponseError):
+        parse_response(
+            TaskSeriesResponse,
+            _TASK_SERIES | {"participants": {"contact": [5]}},
+        )

@@ -134,11 +134,11 @@ class Auth:
         except UnicodeDecodeError:
             raise InvalidResponseError("The response can't be decoded") from None
 
-        if "rtm.auth" not in api_method:
-            logged_response_text = response_text
-            if self.api_key in response_text:
-                logged_response_text = response_text.replace(self.api_key, "API_KEY")
-            _LOGGER.debug("Response text: %s", logged_response_text)
+        if "rtm.auth" not in api_method and _LOGGER.isEnabledFor(logging.DEBUG):
+            _LOGGER.debug(
+                "Response text: %s",
+                response_text.replace(self.api_key, "API_KEY"),
+            )
 
         data = _parse_response_text(response_text)
 

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from mashumaro.mixins.json import DataClassJSONMixin
 
+from ._normalize import normalize_list
 from .response import BaseResponse, TransactionResponse, parse_response
 
 if TYPE_CHECKING:
@@ -40,9 +41,8 @@ class ContactsResponse(BaseResponse):
     @classmethod
     def __pre_deserialize__(cls, d: dict[Any, Any]) -> dict[Any, Any]:
         """Ensure that contacts is a list of contacts."""
-        contacts = d["contacts"]
-        if isinstance(contacts, dict):
-            d["contacts"] = contacts["contact"]
+        d = dict(d)
+        normalize_list(d, "contacts", "contact", strict=True)
         return d
 
 
