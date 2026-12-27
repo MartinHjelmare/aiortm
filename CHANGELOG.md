@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.21.1 (2026-12-27)
+
+### Bug Fixes
+
+- Raise AioRTMError for timeouts and invalid responses
+  ([#239](https://github.com/MartinHjelmare/aiortm/pull/239),
+  [`b2489e8`](https://github.com/MartinHjelmare/aiortm/commit/b2489e8bf76308cdc8201ab734ccfa234c694d7c))
+
+
 ## v0.21.0 (2026-12-26)
 
 ### Bug Fixes
