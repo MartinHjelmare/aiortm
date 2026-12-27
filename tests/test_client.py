@@ -2,21 +2,25 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 import traceback
 from typing import Any
 
-from aiohttp import ClientError, ClientResponseError
-from aiointercept import aiointercept
+from aiohttp import ClientError, ClientResponseError, ClientSession, ClientTimeout
+from aiointercept import CallbackResult, aiointercept
 import pytest
 from yarl import URL
 
-from aiortm.client import AioRTMClient
+from aiortm.client import AioRTMClient, Auth
 from aiortm.exceptions import (
+    AioRTMError,
     APIAuthError,
+    InvalidResponseError,
     TransportAuthError,
     TransportError,
     TransportResponseError,
+    TransportTimeoutError,
 )
 
 from .util import load_fixture
@@ -242,3 +246,217 @@ async def test_check_token(
     assert result["user"]["id"] == "1234567"
     assert result["user"]["username"] == "johnsmith"
     assert result["user"]["fullname"] == "John Smith"
+
+
+@pytest.mark.parametrize(
+    ("body", "expected_text"),
+    [
+        ("not json test-token", "The response is not valid JSON"),
+        ("[]", "The response has no rsp object"),
+        ('{"other": {"stat": "ok"}}', "The response has no rsp object"),
+        ('{"rsp": "test-token"}', "The response has no rsp object"),
+        ('{"rsp": {"auth": "test-token"}}', "The response has no valid stat value"),
+        ('{"rsp": {"stat": "other"}}', "The response has no valid stat value"),
+        (
+            '{"rsp": {"stat": "fail", "auth": "test-token"}}',
+            "Invalid response for BaseErrorResponse",
+        ),
+        (
+            '{"rsp": {"stat": "fail", "err": {"code": "abc", "msg": "x"}}}',
+            "Invalid response for BaseErrorResponse",
+        ),
+    ],
+)
+async def test_call_api_invalid_response(
+    client: AioRTMClient,
+    mock_response: aiointercept,
+    generate_url: Callable[..., str],
+    body: str,
+    expected_text: str,
+) -> None:
+    """Test that InvalidResponseError is raised for a response that can't be parsed."""
+    mock_response.get(
+        generate_url(
+            api_key="test-api-key",
+            auth_token="test-token",
+            method="rtm.auth.checkToken",
+        ),
+        body=body,
+    )
+
+    with pytest.raises(InvalidResponseError) as err:
+        await client.rtm.api.check_token()
+
+    assert isinstance(err.value, AioRTMError)
+    assert str(err.value) == expected_text
+    traceback_text = "".join(traceback.format_exception(err.value))
+    for secret in SECRETS:
+        assert secret not in str(err.value)
+        assert secret not in traceback_text
+
+
+async def test_call_api_response_not_decoded(
+    client: AioRTMClient,
+    mock_response: aiointercept,
+    generate_url: Callable[..., str],
+) -> None:
+    """Test that InvalidResponseError is raised for a body that can't be decoded."""
+    mock_response.get(
+        generate_url(
+            api_key="test-api-key",
+            auth_token="test-token",
+            method="rtm.auth.checkToken",
+        ),
+        body=b"\xff\xfe{",
+        headers={"Content-Type": "text/javascript; charset=utf-8"},
+        content_type=None,
+    )
+
+    with pytest.raises(InvalidResponseError) as err:
+        await client.rtm.api.check_token()
+
+    assert str(err.value) == "The response can't be decoded"
+
+
+@pytest.mark.parametrize(
+    ("method", "params", "body", "expected_text"),
+    [
+        (
+            "rtm.auth.getFrob",
+            {},
+            '{"rsp": {"stat": "ok"}}',
+            "The response has no valid frob value",
+        ),
+        (
+            "rtm.auth.getToken",
+            {"frob": "test-frob"},
+            '{"rsp": {"stat": "ok", "auth": "test-token"}}',
+            "The response has no valid auth value",
+        ),
+        (
+            "rtm.auth.getToken",
+            {"frob": "test-frob"},
+            '{"rsp": {"stat": "ok", "auth": {"token": 1234}}}',
+            "The response has no valid token value",
+        ),
+        (
+            "rtm.auth.checkToken",
+            {"auth_token": "test-token"},
+            '{"rsp": {"stat": "ok"}}',
+            "The response has no valid auth value",
+        ),
+    ],
+)
+async def test_auth_invalid_response(
+    client: AioRTMClient,
+    mock_response: aiointercept,
+    generate_url: Callable[..., str],
+    method: str,
+    params: dict[str, str],
+    body: str,
+    expected_text: str,
+) -> None:
+    """Test that InvalidResponseError is raised for an auth response without data."""
+    mock_response.get(
+        generate_url(api_key="test-api-key", method=method, **params),
+        body=body,
+    )
+    auth = client.rtm.api
+    auth_calls = {
+        "rtm.auth.getFrob": auth.authenticate_desktop,
+        "rtm.auth.getToken": lambda: auth.get_token("test-frob"),
+        "rtm.auth.checkToken": auth.check_token,
+    }
+
+    with pytest.raises(InvalidResponseError) as err:
+        await auth_calls[method]()
+
+    assert str(err.value) == expected_text
+    assert err.value.__cause__ is None
+    assert err.value.__context__ is None
+
+
+async def test_call_api_timeout(
+    session: ClientSession,
+    mock_response: aiointercept,
+    generate_url: Callable[..., str],
+) -> None:
+    """Test that the timeout reaches the session and raises TransportTimeoutError."""
+    client = AioRTMClient(
+        Auth(
+            client_session=session,
+            api_key="test-api-key",
+            shared_secret="test-shared-secret",
+            auth_token="test-token",
+            timeout=ClientTimeout(total=0.01),
+        ),
+    )
+    release = asyncio.Event()
+
+    async def slow_response(*_: Any, **__: Any) -> CallbackResult:  # noqa: ANN401
+        await release.wait()
+        return CallbackResult(body="{}")
+
+    mock_response.get(
+        generate_url(
+            api_key="test-api-key",
+            auth_token="test-token",
+            method="rtm.auth.checkToken",
+        ),
+        callback=slow_response,
+    )
+
+    try:
+        with pytest.raises(TransportTimeoutError) as err:
+            await client.rtm.api.check_token()
+    finally:
+        release.set()
+
+    assert isinstance(err.value, TimeoutError)
+    assert isinstance(err.value.client_error, TimeoutError)
+    assert str(err.value) == type(err.value.client_error).__name__
+    assert "test-token" not in str(err.value)
+
+
+async def test_request_timeout_of_caller(
+    session: ClientSession,
+    mock_response: aiointercept,
+) -> None:
+    """Test that a timeout from the caller of Auth.request replaces the Auth timeout."""
+    auth = Auth(
+        client_session=session,
+        api_key="test-api-key",
+        shared_secret="test-shared-secret",
+        timeout=ClientTimeout(total=0.01),
+    )
+
+    async def slow_response(*_: Any, **__: Any) -> CallbackResult:  # noqa: ANN401
+        await asyncio.sleep(0.1)
+        return CallbackResult(body="ok")
+
+    url = "https://api.rememberthemilk.com/services/rest/"
+    mock_response.get(url, callback=slow_response)
+
+    response = await auth.request(url, timeout=ClientTimeout(total=10))
+
+    assert response.status == 200
+
+
+async def test_request_with_headers(
+    client: AioRTMClient,
+    mock_response: aiointercept,
+) -> None:
+    """Test that Auth.request passes the headers of the caller to the session."""
+    received_headers: dict[str, str] = {}
+
+    def capture_headers(*_: Any, headers: Any, **__: Any) -> CallbackResult:  # noqa: ANN401
+        received_headers.update(headers)
+        return CallbackResult(body="ok")
+
+    url = "https://api.rememberthemilk.com/services/rest/"
+    mock_response.get(url, callback=capture_headers)
+
+    response = await client.rtm.api.request(url, headers={"X-Test": "value"})
+
+    assert response.status == 200
+    assert received_headers["X-Test"] == "value"

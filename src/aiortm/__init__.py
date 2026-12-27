@@ -6,10 +6,12 @@ from .exceptions import (
     APIAuthError,
     APIResponseError,
     AuthError,
+    InvalidResponseError,
     ResponseError,
     TransportAuthError,
     TransportError,
     TransportResponseError,
+    TransportTimeoutError,
 )
 
 __version__ = "0.21.0"
@@ -21,8 +23,10 @@ __all__ = [
     "AioRTMError",
     "Auth",
     "AuthError",
+    "InvalidResponseError",
     "ResponseError",
     "TransportAuthError",
     "TransportError",
     "TransportResponseError",
+    "TransportTimeoutError",
 ]

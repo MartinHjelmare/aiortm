@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from .response import BaseResponse
+from .response import BaseResponse, parse_response
 
 if TYPE_CHECKING:
     from aiortm.client import Auth
@@ -25,4 +25,4 @@ class Timelines:
     async def create(self) -> TimelineResponse:
         """Create a timeline."""
         result = await self.api.call_api_auth("rtm.timelines.create")
-        return TimelineResponse.from_dict(result)
+        return parse_response(TimelineResponse, result)

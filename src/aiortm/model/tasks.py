@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from mashumaro import field_options
 from mashumaro.mixins.json import DataClassJSONMixin
 
-from .response import BaseResponse, TransactionResponse
+from .response import BaseResponse, TransactionResponse, parse_response
 
 if TYPE_CHECKING:
     from aiortm.client import Auth
@@ -194,7 +194,7 @@ class Notes:
             note_title=title,
             note_text=text,
         )
-        return NoteModifiedResponse.from_dict(result)
+        return parse_response(NoteModifiedResponse, result)
 
     async def edit(
         self,
@@ -212,7 +212,7 @@ class Notes:
             note_title=title,
             note_text=text,
         )
-        return NoteModifiedResponse.from_dict(result)
+        return parse_response(NoteModifiedResponse, result)
 
     async def delete(
         self,
@@ -226,7 +226,7 @@ class Notes:
             timeline=timeline,
             note_id=note_id,
         )
-        return NoteDeleteResponse.from_dict(result)
+        return parse_response(NoteDeleteResponse, result)
 
 
 @dataclass
@@ -256,7 +256,7 @@ class Tasks:
             list_id=list_id,
             parse="1" if parse else None,
         )
-        return TaskModifiedResponse.from_dict(result)
+        return parse_response(TaskModifiedResponse, result)
 
     async def complete(
         self,
@@ -274,7 +274,7 @@ class Tasks:
             taskseries_id=taskseries_id,
             task_id=task_id,
         )
-        return TaskModifiedResponse.from_dict(result)
+        return parse_response(TaskModifiedResponse, result)
 
     async def uncomplete(
         self,
@@ -292,7 +292,7 @@ class Tasks:
             taskseries_id=taskseries_id,
             task_id=task_id,
         )
-        return TaskModifiedResponse.from_dict(result)
+        return parse_response(TaskModifiedResponse, result)
 
     async def delete(
         self,
@@ -310,7 +310,7 @@ class Tasks:
             taskseries_id=taskseries_id,
             task_id=task_id,
         )
-        return TaskModifiedResponse.from_dict(result)
+        return parse_response(TaskModifiedResponse, result)
 
     async def set_due_date(
         self,
@@ -344,7 +344,7 @@ class Tasks:
             has_due_time="1" if has_due_time else None,
             parse="1" if parse else None,
         )
-        return TaskModifiedResponse.from_dict(result)
+        return parse_response(TaskModifiedResponse, result)
 
     async def get_list(
         self,
@@ -368,7 +368,7 @@ class Tasks:
             filter=task_filter,
             last_sync=last_sync_string,
         )
-        return TasksResponse.from_dict(result)
+        return parse_response(TasksResponse, result)
 
     async def set_name(
         self,
@@ -388,4 +388,4 @@ class Tasks:
             task_id=task_id,
             name=name,
         )
-        return TaskModifiedResponse.from_dict(result)
+        return parse_response(TaskModifiedResponse, result)

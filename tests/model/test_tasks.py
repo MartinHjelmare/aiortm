@@ -4,12 +4,15 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import datetime
+import json
+import traceback
 from typing import Any
 
 from aiointercept import aiointercept
 import pytest
 
 from aiortm.client import AioRTMClient
+from aiortm.exceptions import InvalidResponseError
 from aiortm.model.tasks import TaskResponse
 from tests.util import load_fixture
 
@@ -643,3 +646,40 @@ def test_task_response_has_due_time(
     )
 
     assert task.has_due_time is has_due_time
+
+
+async def test_tasks_set_name_invalid_response_has_no_api_key(
+    client: AioRTMClient,
+    mock_response: aiointercept,
+    tasks_set_name: str,
+    generate_url: Callable[..., str],
+) -> None:
+    """Test that a model error does not put the API key in the traceback."""
+    data = json.loads(tasks_set_name)
+    data["rsp"]["list"]["taskseries"][0]["task"][0]["priority"] = "X"
+    mock_response.get(
+        generate_url(
+            api_key="test-api-key",
+            auth_token="test-token",
+            method="rtm.tasks.setName",
+            timeline=1234567890,
+            list_id=48730705,
+            taskseries_id=493427774,
+            task_id=925539907,
+            name="Renamed task",
+        ),
+        body=json.dumps(data),
+    )
+
+    with pytest.raises(InvalidResponseError) as err:
+        await client.rtm.tasks.set_name(
+            timeline=1234567890,
+            list_id=48730705,
+            taskseries_id=493427774,
+            task_id=925539907,
+            name="Renamed task",
+        )
+
+    assert str(err.value) == "Invalid response for TaskModifiedResponse"
+    traceback_text = "".join(traceback.format_exception(err.value))
+    assert "test-api-key" not in traceback_text

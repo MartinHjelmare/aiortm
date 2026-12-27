@@ -1,9 +1,11 @@
 """Provide a base response model."""
 
 from dataclasses import dataclass
-from typing import Generic, Literal, TypeVar
+from typing import Any, Generic, Literal, TypeVar
 
 from mashumaro.mixins.json import DataClassJSONMixin
+
+from aiortm.exceptions import InvalidResponseError
 
 StatT = TypeVar("StatT", bound=Literal["ok", "fail"], default=Literal["ok", "fail"])
 
@@ -36,3 +38,21 @@ class TransactionResponse(DataClassJSONMixin):
 
     id: int
     undoable: int
+
+
+def parse_response[ResponseT: DataClassJSONMixin](
+    response_type: type[ResponseT],
+    data: dict[str, Any],
+) -> ResponseT:
+    """Parse the response data into the response type.
+
+    Raise InvalidResponseError if the data does not have the expected shape.
+    Raise from None: the mashumaro exception holds the invalid field value.
+    A task value can hold the API key, for example in the task source.
+    """
+    try:
+        return response_type.from_dict(data)
+    except (LookupError, ValueError, TypeError, AttributeError):
+        raise InvalidResponseError(
+            f"Invalid response for {response_type.__name__}",
+        ) from None
