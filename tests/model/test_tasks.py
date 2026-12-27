@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import copy
-from datetime import datetime
+from datetime import UTC, datetime
 import json
 import traceback
 from typing import Any
 
 from aiointercept import aiointercept
+import ciso8601
 from mashumaro.exceptions import MissingField
 import pytest
 
@@ -465,6 +466,37 @@ def test_task_list_response_no_deleted() -> None:
     task_list = TaskListResponse.from_dict({"id": "48730705", "taskseries": []})
 
     assert task_list.deleted == []
+
+
+def test_task_response_datetime_parser(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Test that the datetime fields are parsed with ciso8601."""
+    parsed: list[str] = []
+    parse_datetime = ciso8601.parse_datetime
+
+    def spy_parse_datetime(value: str) -> datetime:
+        parsed.append(value)
+        return parse_datetime(value)
+
+    monkeypatch.setattr(ciso8601, "parse_datetime", spy_parse_datetime)
+
+    task = TaskResponse.from_dict(
+        {
+            "id": "924832826",
+            "due": "2023-01-03T00:00:00Z",
+            "has_due_time": "0",
+            "added": "2023-01-02T01:55:25Z",
+            "completed": "",
+            "deleted": "",
+            "priority": "N",
+            "postponed": "0",
+            "estimate": "",
+        },
+    )
+
+    assert parsed == ["2023-01-02T01:55:25Z", "2023-01-03T00:00:00Z"]
+    assert task.added == datetime(2023, 1, 2, 1, 55, 25, tzinfo=UTC)
+    assert task.due == datetime(2023, 1, 3, tzinfo=UTC)
+    assert task.completed is None
 
 
 @pytest.mark.parametrize(
