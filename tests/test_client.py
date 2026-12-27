@@ -125,7 +125,7 @@ async def test_call_api_api_key(
     params: dict[str, Any],
     expected_params: dict[str, Any],
 ) -> None:
-    """Test that call_api adds the API key, unless the caller passes api_key."""
+    """Test that call_api sends the API key and that api_key replaces it."""
     mock_response.get(
         generate_url(method="rtm.auth.getFrob", **expected_params),
         body=get_frob,

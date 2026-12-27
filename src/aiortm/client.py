@@ -127,7 +127,8 @@ class Auth:
     async def call_api(self, api_method: str, **params: Any) -> dict[str, Any]:  # noqa: ANN401
         """Call an api method.
 
-        The API key is added to the parameters, unless api_key is passed.
+        The API key of the instance is sent by default.
+        An api_key argument replaces it.
         A parameter with the value None is not sent.
         """
         all_params = {"method": api_method, "api_key": self.api_key} | params
