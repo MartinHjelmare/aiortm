@@ -22,6 +22,19 @@ SECRET_URL = (
     "&format=json&api_sig=SECRETSIG"
 )
 SECRETS = ("SECRETKEY", "SECRETTOKEN", "SECRETSIG")
+# yarl does not encode an apostrophe and parentheses in a query value.
+APOSTROPHE_URL = str(
+    URL(BASE_URL).with_query(
+        {
+            "method": "rtm.tasks.add",
+            "name": "Bob's task (SECRETNAME)",
+            "api_key": "SECRETKEY",
+            "auth_token": "SECRETTOKEN",
+            "format": "json",
+            "api_sig": "SECRETSIG",
+        },
+    ),
+)
 
 
 def test_transport_response_error_text() -> None:
@@ -48,6 +61,28 @@ def test_transport_response_error_text() -> None:
             ClientError(f"Error for url='{SECRET_URL}' and {SECRET_URL} end"),
             f"Error for url='{BASE_URL}' and {BASE_URL} end",
         ),
+        (
+            ClientError(f"Error for url='{APOSTROPHE_URL}' and {APOSTROPHE_URL} end"),
+            f"Error for url='{BASE_URL}' and {BASE_URL} end",
+        ),
+        (
+            ClientError(f"{APOSTROPHE_URL} - Invalid URL"),
+            f"{BASE_URL} - Invalid URL",
+        ),
+        (
+            ClientError(f"Bad URL('{APOSTROPHE_URL}')"),
+            f"Bad URL('{BASE_URL}')",
+        ),
+        (
+            ClientError(
+                f"Error for url='{APOSTROPHE_URL}', end with URL('{APOSTROPHE_URL}').",
+            ),
+            f"Error for url='{BASE_URL}', end with URL('{BASE_URL}').",
+        ),
+        (
+            ClientError(f'Error for url="{APOSTROPHE_URL}"'),
+            f'Error for url="{BASE_URL}"',
+        ),
         (ClientError("Server disconnected"), "Server disconnected"),
         (ClientError(), "ClientError"),
     ],
@@ -57,7 +92,7 @@ def test_transport_error_text(client_error: ClientError, expected_text: str) -> 
     error = TransportError(client_error)
 
     assert str(error) == expected_text
-    for secret in SECRETS:
+    for secret in (*SECRETS, "SECRETNAME"):
         assert secret not in str(error)
     assert error.client_error is client_error
 

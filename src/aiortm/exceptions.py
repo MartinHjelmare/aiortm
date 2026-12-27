@@ -5,8 +5,16 @@ from typing import Any
 
 from aiohttp import ClientError, ClientResponseError
 
-# Match a query string in a URL, up to a whitespace or a quote character.
-_QUERY_STRING_PATTERN = re.compile(r"\?[^\s'\"]*")
+# Match a query string in a URL.
+# yarl encodes a whitespace and a double quote in a query value,
+# but not an apostrophe and not a parenthesis.
+# Thus the match continues past an apostrophe and stops only before
+# a whitespace, a double quote or the end of the text.
+# An apostrophe, a closing parenthesis and one punctuation character
+# just before that end are kept, because they close a quoted URL or a URL repr.
+# Nothing of the query string can come after them. They can be the last
+# characters of the last value, but call_api always puts api_sig (hex) last.
+_QUERY_STRING_PATTERN = re.compile(r"\?[^\s\"]*?(?='?\)?[,.:;]?(?:[\s\"]|$))")
 
 
 class AioRTMError(Exception):
