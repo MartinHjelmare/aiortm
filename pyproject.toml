@@ -25,7 +25,7 @@ classifiers = [
 dependencies = [
   "aiohttp>=3.8",
   "ciso8601>=2.3",
-  "mashumaro>=3.10",
+  "mashumaro>=3.17",
   "yarl>=1.7",
 ]
 optional-dependencies.cli = [
