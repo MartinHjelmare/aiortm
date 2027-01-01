@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.25.2 (2027-01-01)
+
+### Bug Fixes
+
+- **deps**: Require mashumaro 3.17 or later
+  ([#255](https://github.com/MartinHjelmare/aiortm/pull/255),
+  [`a4e0c0a`](https://github.com/MartinHjelmare/aiortm/commit/a4e0c0aa1084594375f133e74ca40846c5496399))
+
+
 ## v0.25.1 (2026-12-27)
 
 ### Bug Fixes
