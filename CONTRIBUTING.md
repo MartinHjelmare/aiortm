@@ -124,7 +124,7 @@ Use a separate RTM test account if you can. The script changes only data that it
    $ uv run python script/record_fixtures.py
    ```
 
-   If `credentials.json` has no token, the script starts with the sign-in flow: it opens the RTM authorization page in the browser, waits until you have authorized the app and saves the new token in the file. Later runs use that token. Use `--auth-flow` to record the sign-in flow again (each time RTM gives a new token) or `--skip-auth-flow` to never run it. A full run makes approximately 200 requests, with 1.1 seconds between the requests (the RTM rate limit).
+   If `credentials.json` has no token, the script starts with the sign-in flow: it opens the RTM authorization page in the browser, waits until you have authorized the app and saves the new token in the file. Later runs use that token. Use `--auth-flow` to record the sign-in flow again (each time RTM gives a new token) or `--skip-auth-flow` to never run it. A full run makes approximately 200 requests, with 5 seconds between the requests, and takes approximately 20 minutes. This is slower than the RTM rate limit (1 request each second), to prevent a block from bot protection. If RTM blocks a request, the run stops. The script then waits a minute before it tries to delete the scratch data, and the report lists the data that it could not delete.
 
    Some methods are only called when you set an option:
 

@@ -370,14 +370,44 @@ async def test_recorder(mock_response: aiointercept, tmp_path: Path) -> None:
     assert (tmp_path / "raw" / "test" / "echo_2.json").exists()
 
 
-async def test_recorder_rate_limit(mock_response: aiointercept, tmp_path: Path) -> None:
-    """Test that a rate limit response stops the run."""
-    mock_response.get(REST_PATTERN, status=503, body="busy")
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (403, "forbidden"),
+        (429, "slow down"),
+        (503, "busy"),
+        (200, "\n<!DOCTYPE html><title>Are you a robot?</title>"),
+        (200, "<html><body>Are you a robot?</body></html>"),
+    ],
+)
+async def test_recorder_blocked(
+    mock_response: aiointercept,
+    tmp_path: Path,
+    status: int,
+    body: str,
+) -> None:
+    """Test that a response that shows a block stops the run."""
+    mock_response.get(REST_PATTERN, status=status, body=body)
     secrets = rf.Secrets(api_key=API_KEY, shared_secret=SHARED_SECRET, token=TOKEN)
     async with ClientSession() as session:
         recorder = rf.Recorder(session, secrets, tmp_path, interval=0)
-        with pytest.raises(rf.RateLimitStopError):
+        with pytest.raises(rf.RequestBlockedError):
             await recorder.call("test", "echo", "rtm.test.echo")
+
+
+async def test_recorder_server_error(
+    mock_response: aiointercept,
+    tmp_path: Path,
+) -> None:
+    """Test that a server error that is not a block is recorded."""
+    mock_response.get(REST_PATTERN, status=502, body="<html>Bad gateway</html>")
+    secrets = rf.Secrets(api_key=API_KEY, shared_secret=SHARED_SECRET, token=TOKEN)
+    async with ClientSession() as session:
+        recorder = rf.Recorder(session, secrets, tmp_path, interval=0)
+        recording = await recorder.call("test", "echo", "rtm.test.echo")
+
+    assert recording.status == 502
+    assert not recording.ok
 
 
 AUTH = {"auth": {"token": TOKEN, "perms": "delete", "user": dict(USER)}}
@@ -531,6 +561,7 @@ def no_interval(monkeypatch: pytest.MonkeyPatch) -> None:
     """Remove the wait between requests and the browser step."""
     monkeypatch.setattr(rf, "REQUEST_INTERVAL", 0)
     monkeypatch.setattr(rf, "CLEANUP_RETRY_DELAY", 0)
+    monkeypatch.setattr(rf, "CLEANUP_BLOCKED_DELAY", 0)
     monkeypatch.setattr(rf.webbrowser, "open", lambda _url: True)
     monkeypatch.setattr("builtins.input", lambda _prompt="": "")
 
@@ -633,14 +664,55 @@ async def test_run_stops_and_cleans_up(
     rf.write_outputs(ctx)
 
     assert ctx.error is not None
-    assert ctx.error.startswith("RateLimitStopError")
+    assert ctx.error.startswith("RequestBlockedError")
     assert ctx.cleanup_failed == []
     assert not ctx.cleanup
     assert "rtm.lists.delete" in [call["method"] for call in fake.calls[-3:]]
     report = (output_dir / "report.md").read_text(encoding="utf-8")
-    assert "The run stopped early: RateLimitStopError" in report
+    assert "The run stopped early: RequestBlockedError" in report
     assert "The reflection group did not run" in report
     assert "rtm.auth.getFrob" in report  # Skipped.
+
+
+async def test_blocked_cleanup_stops(
+    credentials_file: Path,
+    mock_response: aiointercept,
+    tmp_path: Path,
+) -> None:
+    """Test that the cleanup stops when RTM continues to block the requests."""
+    fake = FakeRTM()
+    blocked: list[str] = []
+
+    def callback(url: URL, **kwargs: Any) -> CallbackResult:  # noqa: ANN401
+        method = dict(url.query)["method"]
+        if blocked or method == "rtm.tasks.setName":
+            blocked.append(method)
+            return CallbackResult(status=403, body="forbidden")
+        return fake.callback(url, **kwargs)
+
+    mock_response.get(REST_PATTERN, callback=callback, repeat=True)
+    options = rf.parse_args(
+        [
+            "--credentials-file",
+            str(credentials_file),
+            "--output-dir",
+            str(tmp_path / "recordings"),
+            "--group",
+            "tasks",
+            "--skip-auth-flow",
+        ],
+    )
+    secrets = rf.Secrets(api_key=API_KEY, shared_secret=SHARED_SECRET, token=TOKEN)
+
+    ctx = await rf.record(options, secrets)
+
+    # The blocked call, then the attempts of the first cleanup action only.
+    assert len(blocked) == 1 + rf.CLEANUP_ATTEMPTS
+    assert len(ctx.cleanup_failed) > 1
+    assert all(
+        line.endswith("not deleted, RTM blocks the requests")
+        for line in ctx.cleanup_failed
+    )
 
 
 def test_main_without_credentials(tmp_path: Path) -> None:

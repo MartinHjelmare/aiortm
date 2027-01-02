@@ -61,10 +61,13 @@ from aiortm.model.tasks import (
 )
 from aiortm.model.timelines import TimelineResponse
 
-# RTM allows 1 request each second, with a burst of 3.
-REQUEST_INTERVAL = 1.1
+# RTM allows 1 request each second, with a burst of 3. The script is slower,
+# so that the run does not look like a bot that must be blocked.
+REQUEST_INTERVAL = 5.0
 CLEANUP_ATTEMPTS = 3
 CLEANUP_RETRY_DELAY = 5.0
+# The wait before the cleanup sends a request again after RTM blocked one.
+CLEANUP_BLOCKED_DELAY = 60.0
 RUN_PREFIX_BASE = "aiortm-recording"
 OWN_TAG_PREFIX = "aiortmrec"
 INVALID_ID = "1"
@@ -245,8 +248,20 @@ class RecorderError(Exception):
     """Represent an error that stops the run."""
 
 
-class RateLimitStopError(RecorderError):
-    """Represent a rate limit response from RTM."""
+class RequestBlockedError(RecorderError):
+    """Represent a response that shows that RTM blocks the requests."""
+
+
+def is_blocked(status: int, text: str) -> bool:
+    """Return True if RTM, or a bot protection in front of it, blocks requests.
+
+    A bot protection can also send an HTML page with a success status.
+    The other server errors are not a block, and are recorded.
+    """
+    if status in (403, 429, 503):
+        return True
+    start = text.lstrip()[:15].lower()
+    return status < 500 and start.startswith(("<!doctype html", "<html"))
 
 
 @dataclass
@@ -430,8 +445,10 @@ class Recorder:
             if "timeline" in call_params:
                 self.unfinished.append(method)
             raise
-        if status in (429, 503):
-            raise RateLimitStopError(f"RTM sent HTTP {status} for {method}")
+        if is_blocked(status, text):
+            raise RequestBlockedError(
+                f"RTM blocked the request (HTTP {status}) for {method}",
+            )
 
         try:
             decoded = json.loads(text)
@@ -1942,8 +1959,8 @@ async def run_cleanup(ctx: Context) -> list[str]:
     """Delete the created data in reverse order and return what failed."""
     failed: list[str] = []
     first_recording = len(ctx.rec.recordings)
-    if ctx.error and ctx.error.startswith(RateLimitStopError.__name__):
-        await ctx.rec.sleep(CLEANUP_RETRY_DELAY)
+    if ctx.error and ctx.error.startswith(RequestBlockedError.__name__):
+        await ctx.rec.sleep(CLEANUP_BLOCKED_DELAY)
     actions = list(reversed(ctx.cleanup))
     for index, (label, action) in enumerate(actions):
         try:
@@ -1952,6 +1969,13 @@ async def run_cleanup(ctx: Context) -> list[str]:
             # A second Ctrl+C stops the cleanup. List what is left.
             failed.extend(
                 f"{left}: not deleted, the cleanup was interrupted"
+                for left, _ in actions[index:]
+            )
+            break
+        except RequestBlockedError:
+            # Do not send more requests. List what is left.
+            failed.extend(
+                f"{left}: not deleted, RTM blocks the requests"
                 for left, _ in actions[index:]
             )
             break
@@ -1971,11 +1995,18 @@ async def _run_cleanup_action(
     failed: list[str],
     sleep: Callable[[float], Awaitable[None]],
 ) -> None:
-    """Run a cleanup action, with retries."""
+    """Run a cleanup action, with retries.
+
+    Raise RequestBlockedError if RTM still blocks the last attempt.
+    """
     for attempt in range(CLEANUP_ATTEMPTS):
         try:
             await action()
             break
+        except RequestBlockedError:
+            if attempt == CLEANUP_ATTEMPTS - 1:
+                raise
+            await sleep(CLEANUP_BLOCKED_DELAY)
         except Exception as err:  # noqa: BLE001
             # Go on with the other actions: each one deletes other data.
             if attempt == CLEANUP_ATTEMPTS - 1:
