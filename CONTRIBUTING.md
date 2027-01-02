@@ -110,6 +110,36 @@ To run a subset of tests:
 $ pytest tests
 ```
 
+## Recording live API responses
+
+The test fixtures in `tests/fixtures/` must have the shapes that the Remember The Milk API really sends. The API documentation is not always correct. Use `script/record_fixtures.py` to call each API method with your own account and record the responses.
+
+Use a separate RTM test account if you can. The script changes only data that it creates (lists, tasks, a group and a script with the name prefix `aiortm-recording-<timestamp>`) and deletes this data at the end of the run. The new tasks can start your existing push subscriptions and integrations, for example a webhook for new tasks.
+
+1. Get an API key and a shared secret from RTM. Write them to `credentials.json` (`{"api_key": "...", "secret": "..."}`). This file is in `.gitignore`.
+
+2. Run the script:
+
+   ```shell
+   $ uv run python script/record_fixtures.py
+   ```
+
+   If `credentials.json` has no token, the script starts with the sign-in flow: it opens the RTM authorization page in the browser, waits until you have authorized the app and saves the new token in the file. Later runs use that token. Use `--auth-flow` to record the sign-in flow again (each time RTM gives a new token) or `--skip-auth-flow` to never run it. A full run makes approximately 200 requests, with 5 seconds between the requests, and takes approximately 20 minutes. This is slower than the RTM rate limit (1 request each second), to prevent a block from bot protection. If RTM blocks a request, the run stops. The script then waits a minute before it tries to delete the scratch data, and the report lists the data that it could not delete.
+
+   Some methods are only called when you set an option:
+
+   - `--contact-username NAME`: add an RTM user as a contact and to a group, then remove the contact. This changes the contacts of the other user too, thus use a second account of your own.
+   - `--set-default-list`: set the default list to the scratch list, then set it back. The script skips this if the account has no default list.
+   - `--push-url URL`: subscribe a public HTTPS URL to push events, then remove the subscription.
+
+   Use `--group` to run only some groups, for example `--group tasks`. If you stop the script with Ctrl+C, it deletes the created data and writes the report before it stops. A second Ctrl+C stops the cleanup: the report then lists the data that is left.
+
+3. Read the output in `recordings/` (also in `.gitignore`):
+
+   - `raw/`: the responses as RTM sent them, with your private data. Do not share or commit these files.
+   - `sanitized/`: the same responses with the API key, the token, the user, the ids and the text of your account replaced. These files are the candidates for `tests/fixtures/`. Each file passed a leak check, but read a file before you copy it to `tests/fixtures/`. The script replaces the values of the keys that it knows. A key that the documentation does not show keeps its value.
+   - `report.md`: the HTTP status and the `stat` of each call, the result of the aiortm model check, the RTM methods that the run did not call, and the data that the script could not delete. The cleanup section shows the real ids of that data: remove the section before you share the report.
+
 ## Making a new release
 
 Releases are automated. The `release` job of the [CI workflow](https://github.com/MartinHjelmare/aiortm/actions/workflows/ci.yml) runs on each push to the `main` branch, and makes a new release if the new commits require one. The next version is based on [the commit logs](https://python-semantic-release.readthedocs.io/en/latest/concepts/commit_parsing.html). This is done by [python-semantic-release](https://python-semantic-release.readthedocs.io/en/latest/index.html) via a GitHub action.
